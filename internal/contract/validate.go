@@ -506,6 +506,12 @@ var fingerprintPattern = regexp.MustCompile(`^sift-[0-9a-f]{12}$`)
 func (x ExportIndex) Validate() error {
 	var p problems
 	x.Header.validate(&p, KindExportIndex)
+	// A missing or null entries field decodes to nil. Reading that as an
+	// empty index would let the next export overwrite a damaged one, so
+	// only an explicit [] means "no entries".
+	if x.Entries == nil {
+		p.add("entries", "required (use [] for none)")
+	}
 	type key struct {
 		id     string
 		target ExportTarget

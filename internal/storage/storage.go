@@ -180,19 +180,40 @@ func (r *Run) WriteFile(rel string, data []byte) error {
 
 // WriteJSON validates v and atomically writes it as indented JSON.
 func (r *Run) WriteJSON(rel string, v contract.Validator) error {
+	data, err := EncodeJSON(rel, v)
+	if err != nil {
+		return err
+	}
+	return r.WriteFile(rel, data)
+}
+
+// EncodeJSON validates v and encodes it as WriteJSON writes it: indented,
+// with a final newline. rel names the artifact in errors.
+func EncodeJSON(rel string, v contract.Validator) ([]byte, error) {
 	if err := v.Validate(); err != nil {
-		return fmt.Errorf("refusing to write invalid %s: %w", rel, err)
+		return nil, fmt.Errorf("refusing to write invalid %s: %w", rel, err)
 	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode %s: %w", rel, err)
+		return nil, fmt.Errorf("encode %s: %w", rel, err)
 	}
-	return r.WriteFile(rel, append(data, '\n'))
+	return append(data, '\n'), nil
 }
 
 // ReadJSON strictly decodes and validates a run-relative artifact.
 func (r *Run) ReadJSON(rel string, v contract.Validator) error {
 	data, err := os.ReadFile(r.Path(rel))
+	return r.decodeJSON(rel, data, err, v)
+}
+
+// ReadJSONIn is ReadJSON with the file read through root, which must be
+// opened on the run directory (OpenRoot).
+func (r *Run) ReadJSONIn(root *os.Root, rel string, v contract.Validator) error {
+	data, err := root.ReadFile(filepath.FromSlash(rel))
+	return r.decodeJSON(rel, data, err, v)
+}
+
+func (r *Run) decodeJSON(rel string, data []byte, err error, v contract.Validator) error {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("artifact %s is missing from run %s: %w", rel, r.ID, err)
@@ -203,6 +224,12 @@ func (r *Run) ReadJSON(rel string, v contract.Validator) error {
 		return fmt.Errorf("artifact %s in run %s: %w", rel, r.ID, err)
 	}
 	return nil
+}
+
+// OpenRoot opens the run directory as an os.Root. Operations through it
+// refuse paths, including symbolic links, that lead out of the run.
+func (r *Run) OpenRoot() (*os.Root, error) {
+	return os.OpenRoot(r.Dir)
 }
 
 // Exists reports whether a run-relative path exists.
@@ -243,4 +270,49 @@ func WriteAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// WriteAtomicIn atomically writes data to rel, a slash-separated path
+// inside root, via a temporary file in the same directory and a rename.
+// Every step (creating the directory, the temporary file, the rename, and
+// cleanup) goes through root, so a symbolic link that leads out of root is
+// refused instead of followed. A failed write leaves no temporary file.
+func WriteAtomicIn(root *os.Root, rel string, data []byte) error {
+	name := filepath.FromSlash(rel)
+	dir := filepath.Dir(name)
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	suffix := make([]byte, 6)
+	if _, err := rand.Read(suffix); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "."+filepath.Base(name)+".tmp-"+hex.EncodeToString(suffix))
+	// 0600, like the temporary files WriteAtomic creates.
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			root.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := root.Rename(tmp, name); err != nil {
+		return err
+	}
+	renamed = true
+	return nil
 }

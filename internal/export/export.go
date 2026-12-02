@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -146,10 +147,13 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("finding ID %q in run %s cannot be used as a file name (want letters, digits, - and _, starting with a letter or digit); nothing was exported", it.ID, run.ID)
 		}
 		// On case-insensitive filesystems (macOS, Windows) such IDs would
-		// share one file and overwrite each other on every export.
-		for _, other := range items[:i] {
-			if strings.EqualFold(other.ID, it.ID) {
-				return Result{}, fmt.Errorf("finding IDs %q and %q in run %s differ only in letter case and would share a file; nothing was exported", other.ID, it.ID, run.ID)
+		// share one file and overwrite each other. Compare with every
+		// finding in the run, whatever its state: an export with another
+		// --state would otherwise write the other one over this file.
+		for _, other := range data.Items {
+			if other.ID != it.ID && strings.EqualFold(other.ID, it.ID) {
+				a, b := min(other.ID, it.ID), max(other.ID, it.ID)
+				return Result{}, fmt.Errorf("finding IDs %q and %q in run %s differ only in letter case and would share a file; nothing was exported", a, b, run.ID)
 			}
 		}
 		files[i] = path.Join(storage.ExportDir, it.ID+".md")
@@ -164,9 +168,38 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
-	index, err := readIndex(run)
+	// Every file operation below goes through root, so a symbolic link
+	// that leads out of the run (export/ itself, or a document) is
+	// refused instead of followed.
+	root, err := run.OpenRoot()
 	if err != nil {
 		return Result{}, err
+	}
+	defer root.Close()
+	// Hold the run's lock from reading the index until the updated index
+	// is in place, so concurrent exports cannot drop each other's entries.
+	// A dry run writes nothing and takes it shared, for a consistent view.
+	unlock, err := lockRun(root, !opts.DryRun)
+	if err != nil {
+		return Result{}, fmt.Errorf("lock run %s for export: %w", run.ID, err)
+	}
+	defer unlock()
+	if lockedHook != nil {
+		lockedHook(run)
+	}
+
+	index, err := readIndex(run, root)
+	if err != nil {
+		return Result{}, err
+	}
+	// A file the index records for another finding (for example one whose
+	// ID differs only in letter case) must not be overwritten.
+	for i, it := range items {
+		for _, e := range index.Entries {
+			if e.FindingID != it.ID && e.File != "" && strings.EqualFold(e.File, files[i]) {
+				return Result{}, fmt.Errorf("finding %q would be written to %s, which %s records for finding %q; nothing was exported", it.ID, files[i], storage.ExportIndexFile, e.FindingID)
+			}
+		}
 	}
 	res := Result{Target: target, Dir: storage.ExportDir}
 	changed := false
@@ -179,7 +212,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		fp, rel := fps[i], files[i]
 		doc := []byte(Document(it, run.ID, fp))
-		old, err := os.ReadFile(run.Path(rel))
+		old, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			stopped = fmt.Errorf("read %s: %w", rel, err)
 			break
@@ -202,7 +235,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			if exists {
 				fmt.Fprintf(log, "sift: %s differs from the generated document; overwriting it\n", rel)
 			}
-			if err := run.WriteFile(rel, doc); err != nil {
+			if err := storage.WriteAtomicIn(root, rel, doc); err != nil {
 				stopped = fmt.Errorf("write %s: %w", rel, err)
 				break
 			}
@@ -222,8 +255,12 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		slices.SortFunc(index.Entries, func(a, b contract.ExportEntry) int {
 			return cmp.Or(cmp.Compare(a.FindingID, b.FindingID), cmp.Compare(a.Target, b.Target))
 		})
-		if err := run.WriteJSON(storage.ExportIndexFile, index); err != nil {
-			return res, errors.Join(stopped, err)
+		data, err := storage.EncodeJSON(storage.ExportIndexFile, index)
+		if err == nil {
+			err = storage.WriteAtomicIn(root, storage.ExportIndexFile, data)
+		}
+		if err != nil {
+			return res, errors.Join(stopped, fmt.Errorf("write %s: %w", storage.ExportIndexFile, err))
 		}
 	}
 	return res, stopped
@@ -234,16 +271,17 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 // contract, so runs that existing code accepts still load.
 var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
-// readIndex reads the run's export index, or returns an empty one if the
-// run has none yet.
-func readIndex(run *storage.Run) (*contract.ExportIndex, error) {
-	if !run.Exists(storage.ExportIndexFile) {
-		return &contract.ExportIndex{Header: contract.NewHeader(contract.KindExportIndex, run.ID), Entries: []contract.ExportEntry{}}, nil
-	}
+// readIndex reads the run's export index through root, or returns an
+// empty one if the run has none yet.
+func readIndex(run *storage.Run, root *os.Root) (*contract.ExportIndex, error) {
 	// Decode into a zero value, so a field missing from the file is
 	// missing, not a default.
 	index := &contract.ExportIndex{}
-	if err := run.ReadJSON(storage.ExportIndexFile, index); err != nil {
+	err := run.ReadJSONIn(root, storage.ExportIndexFile, index)
+	if errors.Is(err, os.ErrNotExist) {
+		return &contract.ExportIndex{Header: contract.NewHeader(contract.KindExportIndex, run.ID), Entries: []contract.ExportEntry{}}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	if index.RunID != run.ID {
@@ -251,6 +289,9 @@ func readIndex(run *storage.Run) (*contract.ExportIndex, error) {
 	}
 	return index, nil
 }
+
+// lockedHook, when set (by tests only), runs once Run holds the run's lock.
+var lockedHook func(*storage.Run)
 
 func find(entries []contract.ExportEntry, id string, target contract.ExportTarget) (contract.ExportEntry, bool) {
 	for _, e := range entries {

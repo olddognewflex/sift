@@ -656,10 +656,10 @@ func TestFingerprintGolden(t *testing.T) {
 	// Pinned: a change to the hash input (version tag, separators, path
 	// normalisation, title normalisation) must change this value, and must
 	// be deliberate, because trackers dedupe issues on it. The value is
-	// the first 12 hex digits of sha256("sift-fp-v1\ncorrectness\nmax
-	// skips the last element\nstats/max.go\nstats/stats.go"), computed
-	// independently with shasum.
-	const want = "sift-a8ea5d8437ed"
+	// the first 12 hex digits of the SHA-256 of the length-prefixed input
+	// documented on Fingerprint, computed independently with
+	//   printf 'sift-fp-v2\n11:correctness\n26:max skips the last element\n12:stats/max.go\n14:stats/stats.go\n' | shasum -a 256
+	const want = "sift-82710f920260"
 	if got := Fingerprint(fpFinding()); got != want {
 		t.Errorf("Fingerprint(fpFinding()) = %s, want %s", got, want)
 	}

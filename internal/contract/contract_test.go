@@ -582,7 +582,7 @@ func TestExportIndexRoundTrip(t *testing.T) {
 	if err := Decode([]byte(unknown), &back); err == nil {
 		t.Error("strict decoding must reject unknown fields")
 	}
-	empty := ExportIndex{Header: NewHeader(KindExportIndex, "run")}
+	empty := ExportIndex{Header: NewHeader(KindExportIndex, "run"), Entries: []ExportEntry{}}
 	if err := empty.Validate(); err != nil {
 		t.Errorf("an index without entries is valid: %v", err)
 	}
@@ -622,5 +622,22 @@ func TestExportIndexValidation(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestExportIndexEntriesRequired(t *testing.T) {
+	head := `{"kind":"export_index","schema_version":1,"run_id":"run"`
+	for name, doc := range map[string]string{
+		"null":    head + `,"entries":null}`,
+		"missing": head + `}`,
+	} {
+		var x ExportIndex
+		if err := Decode([]byte(doc), &x); err == nil || !strings.Contains(err.Error(), "entries") {
+			t.Errorf("%s entries: err = %v, want a refusal naming entries", name, err)
+		}
+	}
+	var x ExportIndex
+	if err := Decode([]byte(head+`,"entries":[]}`), &x); err != nil {
+		t.Errorf("an explicit empty array is valid: %v", err)
 	}
 }
