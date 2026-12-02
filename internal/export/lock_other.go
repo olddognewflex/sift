@@ -1,14 +1,18 @@
-//go:build !unix
+//go:build !(darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos)
 
 package export
 
-import "os"
+import (
+	"context"
+	"os"
+	"runtime"
+)
 
-// lockRun is a no-op here. On Windows a real lock needs LockFileEx from
-// golang.org/x/sys, which Sift does not depend on. Without it, two exports
-// of the same run started at the same time may drop each other's index
-// entries (the documents themselves are still written atomically); run
-// them one at a time.
-func lockRun(*os.Root, bool) (func(), error) {
-	return func() {}, nil
+// lockRun on platforms without flock (Windows, Solaris, AIX, Plan 9, …):
+// Sift cannot serialize export index updates here, and without that two
+// exports of one run could silently drop each other's index entries. So
+// a writing export is refused before anything is written, and only dry
+// runs, which write nothing and need no lock, are allowed.
+func lockRun(ctx context.Context, root *os.Root, exclusive bool) (func(), error) {
+	return noLock(runtime.GOOS)(ctx, root, exclusive)
 }

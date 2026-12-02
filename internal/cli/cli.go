@@ -478,7 +478,13 @@ rejected and candidate findings cannot be exported.`,
 			if err != nil && !interrupted {
 				return err
 			}
-			if len(res.Items) == 0 && !interrupted {
+			if len(res.Items) == 0 {
+				if interrupted {
+					// Interrupted before the first document (for example
+					// while waiting for another export's lock): nothing
+					// was written and no index was saved.
+					return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted before anything was written: %w", err)}
+				}
 				fmt.Fprintf(d.Stdout, "No %s findings to export.\n", orList(want))
 				return nil
 			}

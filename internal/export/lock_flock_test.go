@@ -1,4 +1,4 @@
-//go:build unix
+//go:build darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos
 
 package export
 
@@ -174,5 +174,62 @@ func TestRunReleasesLockOnEveryPath(t *testing.T) {
 	}
 	if !tryLock(t, run, syscall.LOCK_EX) {
 		t.Error("lock still held after a failed export")
+	}
+}
+
+func TestRunLockWaitIsCancellable(t *testing.T) {
+	run := fixtureRun(t)
+	aHolds, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	withLockedHook(t, func(*storage.Run) {
+		if calls.Add(1) == 1 {
+			close(aHolds)
+			<-release
+			return
+		}
+		t.Error("the cancelled export got the lock")
+	})
+	errA := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
+		errA <- err
+	}()
+	<-aHolds
+	defer func() { // never leave A blocked, even on failure
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start := time.Now()
+	errB := make(chan error, 1)
+	go func() {
+		_, err := Run(ctx, opts(run, now1, contract.StateSupportedRisk))
+		errB <- err
+	}()
+	select {
+	case err := <-errB:
+		if err != context.Canceled {
+			t.Errorf("err = %v, want context.Canceled itself", err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("cancelled lock wait took %v", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a cancelled export kept waiting for the lock")
+	}
+	if tryLock(t, run, syscall.LOCK_SH) {
+		t.Error("the first export should still hold the lock")
+	}
+	close(release)
+	mustT(t, <-errA)
+	absent(t, run.Path("export/ARCH-001.md"))
+	if got := entryIDs(readIndexT(t, run)); !slices.Equal(got, []string{"CORR-001"}) {
+		t.Errorf("index entries = %v; the cancelled export must record nothing", got)
 	}
 }

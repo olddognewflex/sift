@@ -231,7 +231,7 @@ Each run directory holds the manifest, the read-only source snapshot, every agen
 `sift export` turns findings into issue documents, by default the confirmed findings of the latest audit run (never a verify run). `--state` names the full set of validation states to export; rejected and candidate findings are never exported.
 It writes one Markdown document per finding to `<run>/export/<finding-id>.md`, with front matter (`type`, `priority`, `labels`) that `tkt apply --new --file <doc>` accepts.
 Each document is labelled with the finding's fingerprint, `sift-<12 hex digits>`, computed from its category, title words, and file paths but not line numbers, so the same finding keeps its label across re-audits.
-`<run>/export/index.json` records every export, one entry per finding and target; exporting again rewrites only documents that changed and never duplicates entries. `--dry-run` writes nothing. `export.target` in `sift.yaml` selects the target; Markdown is the only one so far.
+`<run>/export/index.json` records every export, one entry per finding and target; exporting again rewrites only documents that changed and never duplicates entries. `--dry-run` writes nothing. Exports of one run are serialized with a file lock (flock), so on platforms without it, such as Windows, only `--dry-run` is supported. `export.target` in `sift.yaml` selects the target; Markdown is the only one so far.
 
 `sift verify` is planned but not implemented yet.
 

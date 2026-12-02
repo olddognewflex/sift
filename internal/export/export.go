@@ -179,9 +179,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	// Hold the run's lock from reading the index until the updated index
 	// is in place, so concurrent exports cannot drop each other's entries.
 	// A dry run writes nothing and takes it shared, for a consistent view.
-	unlock, err := lockRun(root, !opts.DryRun)
+	// Ctrl-C while waiting returns context.Canceled, with nothing written.
+	unlock, err := acquireLock(ctx, root, !opts.DryRun)
 	if err != nil {
-		return Result{}, fmt.Errorf("lock run %s for export: %w", run.ID, err)
+		return Result{}, err
 	}
 	defer unlock()
 	if lockedHook != nil {
@@ -292,6 +293,23 @@ func readIndex(run *storage.Run, root *os.Root) (*contract.ExportIndex, error) {
 
 // lockedHook, when set (by tests only), runs once Run holds the run's lock.
 var lockedHook func(*storage.Run)
+
+// acquireLock is lockRun, the platform's lock (lock_flock.go or
+// lock_other.go). Tests replace it to exercise another platform's
+// behaviour.
+var acquireLock = lockRun
+
+// noLock is the lock for platforms that cannot lock a run (lock_other.go),
+// here so its behaviour can be tested on every platform. A dry run needs
+// no lock; a writing export is refused before it writes anything.
+func noLock(goos string) func(context.Context, *os.Root, bool) (func(), error) {
+	return func(_ context.Context, _ *os.Root, exclusive bool) (func(), error) {
+		if exclusive {
+			return nil, fmt.Errorf("cannot serialize export index updates on %s, so exporting is not supported here (use --dry-run to preview)", goos)
+		}
+		return func() {}, nil
+	}
+}
 
 func find(entries []contract.ExportEntry, id string, target contract.ExportTarget) (contract.ExportEntry, bool) {
 	for _, e := range entries {
