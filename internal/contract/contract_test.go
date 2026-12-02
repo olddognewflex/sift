@@ -557,3 +557,70 @@ func TestManifestCostValidation(t *testing.T) {
 		})
 	}
 }
+
+func validExportIndex() ExportIndex {
+	return ExportIndex{Header: NewHeader(KindExportIndex, "run"), Entries: []ExportEntry{
+		{FindingID: "CORR-001", Fingerprint: "sift-0123456789ab", Target: ExportMarkdown, File: "export/CORR-001.md", ExportedAt: time.Unix(1, 0).UTC()},
+		{FindingID: "ARCH-001", Fingerprint: "sift-ba9876543210", Target: ExportMarkdown, File: "export/ARCH-001.md", ExportedAt: time.Unix(2, 0).UTC()},
+	}}
+}
+
+func TestExportIndexRoundTrip(t *testing.T) {
+	x := validExportIndex()
+	data, err := json.Marshal(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back ExportIndex
+	if err := Decode(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Entries) != 2 || back.Entries[0] != x.Entries[0] {
+		t.Fatalf("round trip lost data: %+v", back)
+	}
+	unknown := strings.Replace(string(data), `"target":`, `"surprise":1,"target":`, 1)
+	if err := Decode([]byte(unknown), &back); err == nil {
+		t.Error("strict decoding must reject unknown fields")
+	}
+	empty := ExportIndex{Header: NewHeader(KindExportIndex, "run")}
+	if err := empty.Validate(); err != nil {
+		t.Errorf("an index without entries is valid: %v", err)
+	}
+}
+
+func TestExportIndexValidation(t *testing.T) {
+	if err := validExportIndex().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	invalid := map[string]func(*ExportIndex){
+		"wrong kind":           func(x *ExportIndex) { x.Kind = KindFindings },
+		"no run id":            func(x *ExportIndex) { x.RunID = "" },
+		"no finding id":        func(x *ExportIndex) { x.Entries[0].FindingID = " " },
+		"empty fingerprint":    func(x *ExportIndex) { x.Entries[0].Fingerprint = "" },
+		"short fingerprint":    func(x *ExportIndex) { x.Entries[0].Fingerprint = "sift-0123456789a" },
+		"upper fingerprint":    func(x *ExportIndex) { x.Entries[0].Fingerprint = "sift-0123456789AB" },
+		"unprefixed":           func(x *ExportIndex) { x.Entries[0].Fingerprint = "0123456789ab" },
+		"trailing fingerprint": func(x *ExportIndex) { x.Entries[0].Fingerprint = "sift-0123456789ab0" },
+		"unknown target":       func(x *ExportIndex) { x.Entries[0].Target = "jira" },
+		"empty target":         func(x *ExportIndex) { x.Entries[0].Target = "" },
+		"markdown no file":     func(x *ExportIndex) { x.Entries[0].File = "" },
+		"absolute file":        func(x *ExportIndex) { x.Entries[0].File = "/tmp/CORR-001.md" },
+		"escaping file":        func(x *ExportIndex) { x.Entries[0].File = "../CORR-001.md" },
+		"unclean file":         func(x *ExportIndex) { x.Entries[0].File = "export/./CORR-001.md" },
+		"no exported_at":       func(x *ExportIndex) { x.Entries[0].ExportedAt = time.Time{} },
+		"duplicate pair": func(x *ExportIndex) {
+			dup := x.Entries[0]
+			dup.File, dup.Fingerprint = "export/other.md", "sift-ffffffffffff"
+			x.Entries = append(x.Entries, dup)
+		},
+	}
+	for name, mutate := range invalid {
+		t.Run(name, func(t *testing.T) {
+			x := validExportIndex()
+			mutate(&x)
+			if err := x.Validate(); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+}

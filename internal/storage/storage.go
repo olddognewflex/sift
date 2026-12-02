@@ -38,6 +38,11 @@ const (
 
 	// VerificationFile holds a verify run's outcomes (ADR 0006).
 	VerificationFile = "artifacts/verification.json"
+
+	// ExportDir holds the documents `sift export` writes, and
+	// ExportIndexFile records them (contract.ExportIndex).
+	ExportDir       = "export"
+	ExportIndexFile = "export/index.json"
 )
 
 // ErrNoRuns is returned by Latest when the runs directory has no runs.

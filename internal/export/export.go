@@ -1,0 +1,311 @@
+// Package export turns a run's findings into issue documents.
+//
+// The only target so far is markdown: one document per finding in the
+// run's export directory, in the format `tkt apply` reads (front matter,
+// then a # title, then the body). Every export is recorded in
+// export/index.json, one entry per finding and target, so exporting again
+// replaces entries instead of adding duplicates, and a finding whose
+// document has not changed is left untouched.
+package export
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/report"
+	"github.com/olddognewflex/sift/internal/storage"
+)
+
+// Action says what an export did with one finding.
+type Action string
+
+const (
+	// ActionWrote: the document was new or differed, and was written.
+	ActionWrote Action = "wrote"
+	// ActionUnchanged: the document already held exactly these bytes.
+	ActionUnchanged Action = "unchanged"
+	// ActionWouldWrite: a dry run found the document new or different.
+	ActionWouldWrite Action = "would write"
+)
+
+// Options configures one export.
+type Options struct {
+	Run *storage.Run
+	// Target is where to export; empty chooses automatically.
+	Target contract.ExportTarget
+	// States is the full set of validation states to export.
+	States []contract.ValidationState
+	// DryRun reports what would be written and writes nothing.
+	DryRun bool
+	Now    func() time.Time
+	// Log receives notes, such as a document that is being overwritten.
+	// Nil discards them.
+	Log io.Writer
+}
+
+// Item is the outcome for one exported finding.
+type Item struct {
+	FindingID   string
+	Fingerprint string
+	Title       string
+	State       contract.ValidationState
+	// File is the document's run-relative path.
+	File   string
+	Action Action
+}
+
+// Result describes an export.
+type Result struct {
+	Target contract.ExportTarget
+	// Dir is the run-relative directory documents are written to.
+	Dir   string
+	Items []Item
+}
+
+// ResolveTarget returns the concrete target for a configured one. Empty
+// chooses automatically, which is currently always markdown.
+func ResolveTarget(t contract.ExportTarget) (contract.ExportTarget, error) {
+	switch t {
+	case "", contract.ExportMarkdown:
+		return contract.ExportMarkdown, nil
+	}
+	return "", fmt.Errorf("export target %q is not one of %v (empty chooses automatically)", t, t.Enum())
+}
+
+// CheckStates validates the states to export. Rejected findings were
+// refuted and candidates were never validated, so neither is an issue.
+func CheckStates(states []contract.ValidationState) error {
+	if len(states) == 0 {
+		return errors.New("at least one state is required")
+	}
+	for _, s := range states {
+		switch {
+		case !contract.Valid(s):
+			return fmt.Errorf("%q is not one of %v", s, s.Enum())
+		case s == contract.StateRejected:
+			return errors.New("rejected findings are not exported: the validator refuted them")
+		case s == contract.StateCandidate:
+			return errors.New("candidate findings are not exported: they have not been validated")
+		}
+	}
+	return nil
+}
+
+// Run exports the findings of an audit run that are in one of opts.States.
+func Run(ctx context.Context, opts Options) (Result, error) {
+	target, err := ResolveTarget(opts.Target)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := CheckStates(opts.States); err != nil {
+		return Result{}, err
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	log := opts.Log
+	if log == nil {
+		log = io.Discard
+	}
+	run := opts.Run
+	data, err := report.Load(run)
+	if err != nil {
+		return Result{}, err
+	}
+	if v := data.Manifest.Verifies; v != nil {
+		return Result{}, fmt.Errorf("run %s is a verify run (of %s); export findings from an audit run", run.ID, v.Run)
+	}
+	var items []report.Item
+	for _, it := range data.Items {
+		if slices.Contains(opts.States, it.State) {
+			items = append(items, it)
+		}
+	}
+	slices.SortFunc(items, func(a, b report.Item) int { return cmp.Compare(a.ID, b.ID) })
+
+	// Check every file name before writing anything. Finding IDs are only
+	// required to be non-blank, so a crafted run could otherwise name a
+	// file outside the run directory.
+	files := make([]string, len(items))
+	fps := make([]string, len(items))
+	byFP := map[string]string{}
+	for i, it := range items {
+		if !safeID.MatchString(it.ID) {
+			return Result{}, fmt.Errorf("finding ID %q in run %s cannot be used as a file name (want letters, digits, - and _, starting with a letter or digit); nothing was exported", it.ID, run.ID)
+		}
+		// On case-insensitive filesystems (macOS, Windows) such IDs would
+		// share one file and overwrite each other on every export.
+		for _, other := range items[:i] {
+			if strings.EqualFold(other.ID, it.ID) {
+				return Result{}, fmt.Errorf("finding IDs %q and %q in run %s differ only in letter case and would share a file; nothing was exported", other.ID, it.ID, run.ID)
+			}
+		}
+		files[i] = path.Join(storage.ExportDir, it.ID+".md")
+		if !contract.ValidRelPath(files[i]) {
+			return Result{}, fmt.Errorf("export path %q for finding %s is not a clean run-relative path; nothing was exported", files[i], it.ID)
+		}
+		fps[i] = Fingerprint(it.Finding)
+		if other, ok := byFP[fps[i]]; ok {
+			fmt.Fprintf(log, "sift: %s and %s share fingerprint %s; trackers will treat them as one issue\n", other, it.ID, fps[i])
+		} else {
+			byFP[fps[i]] = it.ID
+		}
+	}
+
+	index, err := readIndex(run)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Target: target, Dir: storage.ExportDir}
+	changed := false
+	// On interrupt or a failed read or write, stop, but still record the
+	// documents written so far.
+	var stopped error
+	for i, it := range items {
+		if stopped = ctx.Err(); stopped != nil {
+			break
+		}
+		fp, rel := fps[i], files[i]
+		doc := []byte(Document(it, run.ID, fp))
+		old, err := os.ReadFile(run.Path(rel))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			stopped = fmt.Errorf("read %s: %w", rel, err)
+			break
+		}
+		exists := err == nil
+		action := ActionUnchanged
+		entry := contract.ExportEntry{FindingID: it.ID, Fingerprint: fp, Target: target, File: rel}
+		prev, hasPrev := find(index.Entries, it.ID, target)
+		switch {
+		case exists && bytes.Equal(old, doc):
+			// Keep the recorded time: the document has not changed. With
+			// no entry (the index was lost), record the document now.
+			entry.ExportedAt = now().UTC()
+			if hasPrev {
+				entry.ExportedAt = prev.ExportedAt
+			}
+		case opts.DryRun:
+			action = ActionWouldWrite
+		default:
+			if exists {
+				fmt.Fprintf(log, "sift: %s differs from the generated document; overwriting it\n", rel)
+			}
+			if err := run.WriteFile(rel, doc); err != nil {
+				stopped = fmt.Errorf("write %s: %w", rel, err)
+				break
+			}
+			action = ActionWrote
+			entry.ExportedAt = now().UTC()
+		}
+		if stopped != nil {
+			break
+		}
+		if !opts.DryRun && (!hasPrev || prev != entry) {
+			index.Entries = upsert(index.Entries, entry)
+			changed = true
+		}
+		res.Items = append(res.Items, Item{FindingID: it.ID, Fingerprint: fp, Title: it.Title, State: it.State, File: rel, Action: action})
+	}
+	if changed {
+		slices.SortFunc(index.Entries, func(a, b contract.ExportEntry) int {
+			return cmp.Or(cmp.Compare(a.FindingID, b.FindingID), cmp.Compare(a.Target, b.Target))
+		})
+		if err := run.WriteJSON(storage.ExportIndexFile, index); err != nil {
+			return res, errors.Join(stopped, err)
+		}
+	}
+	return res, stopped
+}
+
+// safeID matches finding IDs that are a single, safe file name component,
+// such as Sift's own CORR-001. The check stays here, not in the finding
+// contract, so runs that existing code accepts still load.
+var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+// readIndex reads the run's export index, or returns an empty one if the
+// run has none yet.
+func readIndex(run *storage.Run) (*contract.ExportIndex, error) {
+	if !run.Exists(storage.ExportIndexFile) {
+		return &contract.ExportIndex{Header: contract.NewHeader(contract.KindExportIndex, run.ID), Entries: []contract.ExportEntry{}}, nil
+	}
+	// Decode into a zero value, so a field missing from the file is
+	// missing, not a default.
+	index := &contract.ExportIndex{}
+	if err := run.ReadJSON(storage.ExportIndexFile, index); err != nil {
+		return nil, err
+	}
+	if index.RunID != run.ID {
+		return nil, fmt.Errorf("artifact %s in run %s belongs to run %s", storage.ExportIndexFile, run.ID, index.RunID)
+	}
+	return index, nil
+}
+
+func find(entries []contract.ExportEntry, id string, target contract.ExportTarget) (contract.ExportEntry, bool) {
+	for _, e := range entries {
+		if e.FindingID == id && e.Target == target {
+			return e, true
+		}
+	}
+	return contract.ExportEntry{}, false
+}
+
+// upsert replaces the entry for e's finding and target, or appends e.
+func upsert(entries []contract.ExportEntry, e contract.ExportEntry) []contract.ExportEntry {
+	for i := range entries {
+		if entries[i].FindingID == e.FindingID && entries[i].Target == e.Target {
+			entries[i] = e
+			return entries
+		}
+	}
+	return append(entries, e)
+}
+
+// Document renders a finding as a `tkt apply` document: front matter, a #
+// title line, then the issue body.
+func Document(it report.Item, runID, fingerprint string) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "type: %s\n", issueType(it.State))
+	fmt.Fprintf(&b, "priority: %s\n", priority(it.Severity))
+	fmt.Fprintf(&b, "labels: [sift, %s]\n", fingerprint)
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "# %s\n\n", strings.Join(strings.Fields(it.Title), " "))
+	b.WriteString(report.IssueBody(it, report.IssueInfo{RunID: runID, Fingerprint: fingerprint}))
+	return b.String()
+}
+
+// issueType is a confirmed defect's Bug; anything else is a Story to look
+// into.
+func issueType(s contract.ValidationState) string {
+	if s == contract.StateConfirmed {
+		return "Bug"
+	}
+	return "Story"
+}
+
+// priority maps an effective severity onto tkt's priority names.
+func priority(s contract.Severity) string {
+	switch s {
+	case contract.SeverityCritical:
+		return "Highest"
+	case contract.SeverityHigh:
+		return "High"
+	case contract.SeverityMedium:
+		return "Medium"
+	case contract.SeverityLow:
+		return "Low"
+	}
+	return "Lowest"
+}

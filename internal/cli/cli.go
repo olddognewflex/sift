@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/olddognewflex/sift/internal/config"
 	"github.com/olddognewflex/sift/internal/contract"
 	"github.com/olddognewflex/sift/internal/cost"
+	"github.com/olddognewflex/sift/internal/export"
 	"github.com/olddognewflex/sift/internal/harness"
 	"github.com/olddognewflex/sift/internal/harness/claudecode"
 	"github.com/olddognewflex/sift/internal/harness/kiro"
@@ -107,7 +109,7 @@ func New(d Deps) *cobra.Command {
 		return cfg, storage.Store{Root: dir}, err
 	}
 
-	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load))
+	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load), exportCmd(d, load))
 	return root
 }
 
@@ -403,6 +405,126 @@ func findingsCmd(d Deps, load loader) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "only show findings in this validation state")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 	return cmd
+}
+
+func exportCmd(d Deps, load loader) *cobra.Command {
+	var runID string
+	var states []string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "export",
+		Short: "Write a run's findings as issue documents (default: confirmed findings of the latest audit)",
+		Long: `Writes one Markdown issue document per finding to <run>/export/<finding-id>.md,
+with front matter that tkt apply accepts (tkt apply --new --file <doc>), and
+records each document in <run>/export/index.json. Each document is labelled
+with the finding's fingerprint (sift-<12 hex digits>), which stays the same
+across runs while the finding's category, title words and file paths do.
+
+Exporting again rewrites only documents that changed and never duplicates
+index entries. --state names the full set of validation states to export;
+rejected and candidate findings cannot be exported.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			want := make([]contract.ValidationState, 0, len(states))
+			for _, s := range states {
+				st := contract.ValidationState(strings.TrimSpace(s))
+				if !slices.Contains(want, st) {
+					want = append(want, st)
+				}
+			}
+			if err := export.CheckStates(want); err != nil {
+				return fmt.Errorf("--state: %w", err)
+			}
+			cfg, store, err := load()
+			if err != nil {
+				return err
+			}
+			target, err := export.ResolveTarget(cfg.Export.Target)
+			if err != nil {
+				return err
+			}
+			// Only audit runs have findings of their own to export; the
+			// latest run of any kind may be a verify run.
+			var run *storage.Run
+			if runID != "" {
+				run, err = store.Open(runID)
+			} else {
+				run, err = store.LatestAudit()
+			}
+			if err != nil {
+				return err
+			}
+			m, err := run.Manifest()
+			if err != nil {
+				return err
+			}
+			if m.Verifies != nil {
+				return fmt.Errorf("run %s is a verify run (of %s); export the audit run instead: sift export --run %s", run.ID, m.Verifies.Run, m.Verifies.Run)
+			}
+			if m.Status != contract.RunCompleted {
+				fmt.Fprintf(d.Stdout, "Note: run %s is %s; findings may be incomplete.\n\n", run.ID, m.Status)
+			}
+			res, err := export.Run(cmd.Context(), export.Options{
+				Run: run, Target: target, States: want, DryRun: dryRun, Now: d.Now, Log: d.Stderr,
+			})
+			// An interrupted export still reports what it wrote before
+			// stopping; its index records those documents.
+			interrupted := errors.Is(err, context.Canceled)
+			// export.Run returns the cancellation alone only when saving
+			// the index did not fail (a failed save is joined to it), and
+			// then every reported item is in the index. With no items,
+			// there is nothing it could claim to record.
+			indexSaved := err == context.Canceled && len(res.Items) > 0 && run.Exists(storage.ExportIndexFile)
+			if err != nil && !interrupted {
+				return err
+			}
+			if len(res.Items) == 0 && !interrupted {
+				fmt.Fprintf(d.Stdout, "No %s findings to export.\n", orList(want))
+				return nil
+			}
+			tw := tabwriter.NewWriter(d.Stdout, 0, 4, 2, ' ', 0)
+			counts := map[export.Action]int{}
+			for _, it := range res.Items {
+				counts[it.Action]++
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Action, run.Path(it.File), it.FindingID, it.Fingerprint, it.Title)
+			}
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			dir := run.Path(res.Dir)
+			if dryRun {
+				fmt.Fprintf(d.Stdout, "Dry run: would export %d finding(s) to %s (%s): %d would be written, %d unchanged. Nothing was written.\n",
+					len(res.Items), res.Target, dir, counts[export.ActionWouldWrite], counts[export.ActionUnchanged])
+			} else {
+				fmt.Fprintf(d.Stdout, "Exported %d finding(s) to %s (%s): %d written, %d unchanged.\n",
+					len(res.Items), res.Target, dir, counts[export.ActionWrote], counts[export.ActionUnchanged])
+			}
+			switch {
+			case interrupted && !dryRun && indexSaved:
+				return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted; documents written so far are recorded in %s: %w", run.Path(storage.ExportIndexFile), err)}
+			case interrupted:
+				return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted: %w", err)}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&runID, "run", "", "audit run ID (default: latest audit run)")
+	cmd.Flags().StringSliceVar(&states, "state", []string{string(contract.StateConfirmed)}, "validation states to export, comma-separated (e.g. confirmed,supported_risk)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be written without writing anything")
+	return cmd
+}
+
+// orList joins states for a sentence: "confirmed", "confirmed or
+// supported_risk", "a, b or c".
+func orList(states []contract.ValidationState) string {
+	parts := make([]string, len(states))
+	for i, s := range states {
+		parts[i] = string(s)
+	}
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " or " + parts[len(parts)-1]
 }
 
 func reportCmd(d Deps, load loader) *cobra.Command {

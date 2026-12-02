@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olddognewflex/sift/internal/contract"
 )
 
 func TestDefaultIsValid(t *testing.T) {
@@ -80,6 +82,27 @@ cost:
 	}
 }
 
+func TestTemplateDocumentsExportTarget(t *testing.T) {
+	for _, want := range []string{"\nexport:\n", "  target: \"\"\n", "#   markdown - "} {
+		if !strings.Contains(Template, want) {
+			t.Errorf("template must document export.target: missing %q", want)
+		}
+	}
+}
+
+func TestParseExportTarget(t *testing.T) {
+	for _, target := range []contract.ExportTarget{"", contract.ExportMarkdown} {
+		cfg, err := Parse([]byte("export: {target: \"" + string(target) + "\"}\n"))
+		if err != nil || cfg.Export.Target != target {
+			t.Errorf("target %q: got %q, %v", target, cfg.Export.Target, err)
+		}
+	}
+	_, err := Parse([]byte("export: {target: jira}\n"))
+	if err == nil || !strings.Contains(err.Error(), `export.target: "jira" is not one of [markdown] (empty chooses automatically)`) {
+		t.Errorf("invalid target error = %v", err)
+	}
+}
+
 func TestEmptyFileIsDefaults(t *testing.T) {
 	cfg, err := Parse(nil)
 	if err != nil || !reflect.DeepEqual(cfg, Default()) {
@@ -118,6 +141,8 @@ func TestParseRejects(t *testing.T) {
 		"agent budget inf": "agents: {max_budget_usd: .inf}\n",
 		"override nan":     "agents: {overrides: {pruv: {max_budget_usd: .nan}}}\n",
 		"override inf":     "agents: {overrides: {pruv: {max_budget_usd: .inf}}}\n",
+		"export target":    "export: {target: jira}\n",
+		"export unknown":   "export: {format: md}\n",
 	}
 	for name, doc := range cases {
 		t.Run(name, func(t *testing.T) {
