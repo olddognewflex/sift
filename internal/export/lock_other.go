@@ -1,4 +1,4 @@
-//go:build !(darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos)
+//go:build !(darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos) || sift_nolock
 
 package export
 
@@ -7,6 +7,14 @@ import (
 	"os"
 	"runtime"
 )
+
+// The sift_nolock build tag selects this file on any platform, so the
+// fallback can be tested where flock exists: go test -tags sift_nolock ./...
+// (make test-nolock).
+
+// WritesSupported reports whether this platform can export (write), not
+// only dry-run. Here it cannot: see lockRun.
+func WritesSupported() bool { return false }
 
 // lockRun on platforms without flock (Windows, Solaris, AIX, Plan 9, …):
 // Sift cannot serialize export index updates here, and without that two

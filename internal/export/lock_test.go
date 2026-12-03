@@ -2,9 +2,11 @@ package export
 
 import (
 	"context"
+	"fmt"
 	"go/build/constraint"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,7 +48,7 @@ func goosTags(goos string) map[string]bool {
 // the flock-capable set gets it.
 func TestLockBuildTags(t *testing.T) {
 	exprs := map[string]constraint.Expr{}
-	for _, name := range []string{"lock_flock.go", "lock_other.go"} {
+	for _, name := range []string{"lock_flock.go", "lock_flock_test.go", "lock_other.go"} {
 		data, err := os.ReadFile(name)
 		mustT(t, err)
 		line, _, _ := strings.Cut(string(data), "\n")
@@ -56,22 +58,30 @@ func TestLockBuildTags(t *testing.T) {
 		}
 		exprs[name] = expr
 	}
-	// Every GOOS in go tool dist list.
+	// Every GOOS in go tool dist list, with and without the sift_nolock
+	// tag that forces the fallback.
 	for _, goos := range []string{"aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows"} {
-		tags := goosTags(goos)
-		flock := exprs["lock_flock.go"].Eval(func(tag string) bool { return tags[tag] })
-		other := exprs["lock_other.go"].Eval(func(tag string) bool { return tags[tag] })
-		if flock == other {
-			t.Errorf("GOOS=%s: lock_flock.go built %t, lock_other.go built %t; want exactly one", goos, flock, other)
-		}
-		if flock && !slices.Contains(hasFlockGOOS, goos) {
-			t.Errorf("GOOS=%s has no syscall.Flock, but lock_flock.go is built for it", goos)
-		}
-		if flock && !slices.Contains(flockGOOS, goos) {
-			t.Errorf("GOOS=%s is not in the flock-capable set, but lock_flock.go is built for it", goos)
-		}
-		if !flock && slices.Contains(flockGOOS, goos) {
-			t.Errorf("GOOS=%s has flock, but gets the unsupported fallback", goos)
+		for _, nolock := range []bool{false, true} {
+			tags := goosTags(goos)
+			tags["sift_nolock"] = nolock
+			built := func(name string) bool { return exprs[name].Eval(func(tag string) bool { return tags[tag] }) }
+			flock, other := built("lock_flock.go"), built("lock_other.go")
+			where := fmt.Sprintf("GOOS=%s sift_nolock=%t", goos, nolock)
+			if flock == other {
+				t.Errorf("%s: lock_flock.go built %t, lock_other.go built %t; want exactly one", where, flock, other)
+			}
+			if built("lock_flock_test.go") != flock {
+				t.Errorf("%s: lock_flock_test.go must build exactly when lock_flock.go does", where)
+			}
+			if flock && !slices.Contains(hasFlockGOOS, goos) {
+				t.Errorf("%s: no syscall.Flock, but lock_flock.go is built", where)
+			}
+			if flock && nolock {
+				t.Errorf("%s: sift_nolock must select the fallback", where)
+			}
+			if !flock && !nolock && slices.Contains(flockGOOS, goos) {
+				t.Errorf("%s: has flock, but gets the unsupported fallback", where)
+			}
 		}
 	}
 }
@@ -104,6 +114,68 @@ func TestRunWithoutLockRefusesWritesButAllowsDryRun(t *testing.T) {
 		t.Fatalf("a dry run needs no lock: %v", err)
 	}
 	if got := itemIDs(res.Items); !slices.Equal(got, []string{"CORR-001:would write"}) {
+		t.Errorf("dry run items = %v", got)
+	}
+	sameTree(t, before, tree(t, root))
+}
+
+// requireWrites skips a test that needs a successful writing export, which
+// platforms without a run lock refuse (see lock_other.go; simulate with
+// -tags sift_nolock).
+func requireWrites(t *testing.T) {
+	t.Helper()
+	if !WritesSupported() {
+		t.Skip("this platform cannot lock a run, so exports are dry-run only (WritesSupported is false)")
+	}
+}
+
+// writeOrPreview turns o into a dry run where writes are unsupported, for
+// tests of refusals that a dry run reaches the same way (index checks).
+func writeOrPreview(o Options) Options {
+	o.DryRun = o.DryRun || !WritesSupported()
+	return o
+}
+
+// writeAction is the action writeOrPreview's export reports for a new
+// document.
+func writeAction() Action {
+	if WritesSupported() {
+		return ActionWrote
+	}
+	return ActionWouldWrite
+}
+
+// TestRunNativeFallback runs only where writes are unsupported, with the
+// platform's real lock (no acquireLock seam): a writing export is refused
+// with nothing written, and a dry run works.
+func TestRunNativeFallback(t *testing.T) {
+	if WritesSupported() {
+		t.Skip("this platform can export; the fallback is covered by TestRunWithoutLockRefusesWritesButAllowsDryRun and -tags sift_nolock")
+	}
+	run := fixtureRun(t)
+	root := testRoot(run)
+	before := tree(t, root)
+	res, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed, contract.StateSupportedRisk))
+	if err == nil {
+		t.Fatalf("a writing export succeeded without a lock: %v", itemIDs(res.Items))
+	}
+	for _, want := range []string{"cannot serialize export index updates on " + runtime.GOOS, "exporting is not supported here (use --dry-run to preview)"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should contain %q: %v", want, err)
+		}
+	}
+	if len(res.Items) != 0 {
+		t.Errorf("refused export reported items: %v", itemIDs(res.Items))
+	}
+	sameTree(t, before, tree(t, root))
+
+	o := opts(run, now1, contract.StateConfirmed, contract.StateSupportedRisk)
+	o.DryRun = true
+	res, err = Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("a dry run needs no lock: %v", err)
+	}
+	if got := itemIDs(res.Items); !slices.Equal(got, []string{"ARCH-001:would write", "CORR-001:would write"}) {
 		t.Errorf("dry run items = %v", got)
 	}
 	sameTree(t, before, tree(t, root))

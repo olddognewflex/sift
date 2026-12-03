@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos
+//go:build (darwin || freebsd || netbsd || openbsd || dragonfly || linux || illumos) && !sift_nolock
 
 package export
 
@@ -10,6 +10,10 @@ import (
 	"syscall"
 	"time"
 )
+
+// WritesSupported reports whether this platform can export (write), not
+// only dry-run: it can lock a run to serialize index updates.
+func WritesSupported() bool { return true }
 
 // Lock polling: start at lockWaitMin and back off by half again each
 // time, up to lockWaitMax, so a short wait is noticed quickly and a long

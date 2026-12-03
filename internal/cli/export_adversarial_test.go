@@ -152,6 +152,7 @@ func (w *cancellingWriter) Write(p []byte) (int, error) {
 }
 
 func TestExportInterruptedReportsWrittenRows(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	// A stale ARCH-001.md (first in ID order) makes export note that it is
@@ -198,6 +199,7 @@ func TestExportInterruptedReportsWrittenRows(t *testing.T) {
 }
 
 func TestExportReadFailurePartway(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	if err := os.MkdirAll(run.Path("export/CORR-001.md"), 0o755); err != nil {
@@ -222,6 +224,7 @@ func TestExportSharedFingerprintNote(t *testing.T) {
 	if _, _, errs := e.sift("export", "--dry-run", "--state", "confirmed,needs_investigation"); strings.Contains(errs, "share fingerprint") {
 		t.Fatalf("distinct findings reported as sharing a fingerprint:\n%s", errs)
 	}
+	requireWrites(t)
 	// Same category, title and path as CORR-001; only the line differs.
 	editFindings(t, run, func(fs []contract.Finding) {
 		findingByID(t, fs, "CORR-002").Title = "Max skips the last element"
@@ -244,6 +247,7 @@ func TestExportSharedFingerprintNote(t *testing.T) {
 }
 
 func TestExportSummaryCounts(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	dir := run.Path("export")
@@ -285,6 +289,7 @@ func TestExportSummaryCounts(t *testing.T) {
 }
 
 func TestExportLostIndexRecordsWithoutRewriting(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	if code, out, errs := e.sift("export"); code != ExitOK {
@@ -313,6 +318,7 @@ func TestExportLostIndexRecordsWithoutRewriting(t *testing.T) {
 // An export cancelled before its first document writes no index, so the
 // interrupt message must not point at one.
 func TestExportCancelledBeforeFirstDocumentClaimsNoIndex(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	ctx, cancel := context.WithCancel(context.Background())

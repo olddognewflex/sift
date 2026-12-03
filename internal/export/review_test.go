@@ -115,7 +115,7 @@ func TestRunRefusesFileIndexedForAnotherFinding(t *testing.T) {
 	mustT(t, run.WriteFile("export/corr-001.md", []byte("kept\n")))
 	root := testRoot(run)
 	before := tree(t, root)
-	_, err := Run(context.Background(), opts(run, now2, contract.StateConfirmed))
+	_, err := Run(context.Background(), writeOrPreview(opts(run, now2, contract.StateConfirmed)))
 	if err == nil {
 		t.Fatal("export over a file indexed for another finding succeeded")
 	}
@@ -153,7 +153,7 @@ func TestRunRefusesIndexWithoutEntries(t *testing.T) {
 			run := fixtureRun(t)
 			mustT(t, os.MkdirAll(run.Path(storage.ExportDir), 0o755))
 			mustT(t, os.WriteFile(run.Path(storage.ExportIndexFile), []byte(doc), 0o644))
-			_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
+			_, err := Run(context.Background(), writeOrPreview(opts(run, now1, contract.StateConfirmed)))
 			if err == nil || !strings.Contains(err.Error(), "entries") {
 				t.Errorf("err = %v, want a refusal naming entries", err)
 			}
@@ -164,6 +164,7 @@ func TestRunRefusesIndexWithoutEntries(t *testing.T) {
 		})
 	}
 	t.Run("empty array", func(t *testing.T) {
+		requireWrites(t)
 		run := fixtureRun(t)
 		mustT(t, os.MkdirAll(run.Path(storage.ExportDir), 0o755))
 		mustT(t, os.WriteFile(run.Path(storage.ExportIndexFile),

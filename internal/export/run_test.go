@@ -253,11 +253,11 @@ func TestRunIgnoresUnsafeIDOutsideSelection(t *testing.T) {
 	fs := fixtureFindings()
 	fs[3].ID = "../../../pwn" // CORR-003 is rejected: never exported
 	run := newRun(t, fs, nil, nil)
-	res, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
+	res, err := Run(context.Background(), writeOrPreview(opts(run, now1, contract.StateConfirmed)))
 	if err != nil {
 		t.Fatalf("an unselected finding's ID must not block the export: %v", err)
 	}
-	if got := itemIDs(res.Items); !slices.Equal(got, []string{"CORR-001:wrote"}) {
+	if got := itemIDs(res.Items); !slices.Equal(got, []string{"CORR-001:" + string(writeAction())}) {
 		t.Errorf("items = %v", got)
 	}
 }
@@ -293,6 +293,7 @@ func TestRunRefusesCaseCollidingIDs(t *testing.T) {
 var threeStates = []contract.ValidationState{contract.StateConfirmed, contract.StateSupportedRisk, contract.StateNeedsInvestigation}
 
 func TestRunInterruptedAfterFirstDocument(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	// ARCH-001 is first in ID order. A stale copy makes Run log a note
 	// just before writing it; the hook cancels there, so ARCH-001 is
@@ -323,6 +324,7 @@ func TestRunInterruptedAfterFirstDocument(t *testing.T) {
 }
 
 func TestRunPreCancelledWritesNothing(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -337,6 +339,7 @@ func TestRunPreCancelledWritesNothing(t *testing.T) {
 }
 
 func TestRunReadFailurePartwayRecordsEarlierDocuments(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	// CORR-001.md is a directory: reading it fails after ARCH-001 is
 	// written.
@@ -359,6 +362,7 @@ func TestRunReadFailurePartwayRecordsEarlierDocuments(t *testing.T) {
 }
 
 func TestRunWriteFailurePartwayRecordsEarlierDocuments(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	// Stale copies of both documents make Run log a note before each
 	// write. Just before CORR-001 is written, its path becomes a
@@ -400,6 +404,7 @@ func TestRunWriteFailurePartwayRecordsEarlierDocuments(t *testing.T) {
 // Selection, dry runs, idempotency
 
 func TestRunStateFiltering(t *testing.T) {
+	requireWrites(t)
 	cases := []struct {
 		states []contract.ValidationState
 		want   []string
@@ -445,6 +450,8 @@ func TestRunDryRunWritesNothing(t *testing.T) {
 	}
 	absent(t, run.Path(storage.ExportDir))
 
+	// The rest compares a dry run with a real export.
+	requireWrites(t)
 	_, err = Run(context.Background(), opts(run, now1, contract.StateConfirmed))
 	mustT(t, err)
 	index := readBytes(t, run.Path(storage.ExportIndexFile))
@@ -467,6 +474,7 @@ func TestRunDryRunWritesNothing(t *testing.T) {
 }
 
 func TestRunRerunIsIdempotent(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	_, err := Run(context.Background(), opts(run, now1, threeStates...))
 	mustT(t, err)
@@ -492,6 +500,7 @@ func TestRunRerunIsIdempotent(t *testing.T) {
 }
 
 func TestRunKeepsEntriesOutsideSelection(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed, contract.StateSupportedRisk))
 	mustT(t, err)
@@ -504,6 +513,7 @@ func TestRunKeepsEntriesOutsideSelection(t *testing.T) {
 }
 
 func TestRunReplacesEntryWhenFingerprintChanges(t *testing.T) {
+	requireWrites(t)
 	fs := fixtureFindings()
 	run := newRun(t, fs, nil, nil)
 	_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
@@ -531,6 +541,7 @@ func TestRunReplacesEntryWhenFingerprintChanges(t *testing.T) {
 }
 
 func TestRunLostIndexRecordsWithoutRewriting(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
 	mustT(t, err)
@@ -565,6 +576,7 @@ func TestRunLostIndexRecordsWithoutRewriting(t *testing.T) {
 }
 
 func TestRunExportedAtIsUTC(t *testing.T) {
+	requireWrites(t)
 	run := fixtureRun(t)
 	zone := time.FixedZone("UTC+5", 5*3600)
 	local := time.Date(2026, 11, 1, 17, 0, 0, 0, zone)
@@ -597,7 +609,7 @@ func TestRunRefusesForeignIndex(t *testing.T) {
 	foreign := &contract.ExportIndex{Header: contract.NewHeader(contract.KindExportIndex, "20200101T000000Z-abcdef"), Entries: []contract.ExportEntry{}}
 	mustT(t, run.WriteJSON(storage.ExportIndexFile, foreign))
 	index := readBytes(t, run.Path(storage.ExportIndexFile))
-	_, err := Run(context.Background(), opts(run, now1, contract.StateConfirmed))
+	_, err := Run(context.Background(), writeOrPreview(opts(run, now1, contract.StateConfirmed)))
 	if err == nil || !strings.Contains(err.Error(), "belongs to run 20200101T000000Z-abcdef") {
 		t.Fatalf("err = %v, want a foreign-index refusal", err)
 	}
@@ -611,6 +623,7 @@ func TestRunRefusesForeignIndex(t *testing.T) {
 // Document content
 
 func TestRunAdjustedSeverityDrivesPriority(t *testing.T) {
+	requireWrites(t)
 	fs := fixtureFindings() // every fixture finding is raw high severity
 	raise := testutil.Decisions["CORR-001"]
 	raise.AdjustedSeverity = contract.SeverityCritical

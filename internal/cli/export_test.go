@@ -3,11 +3,13 @@ package cli
 import (
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/export"
 	"github.com/olddognewflex/sift/internal/storage"
 )
 
@@ -76,9 +78,59 @@ func (e *cliEnv) setExportTarget(target string) {
 	}
 }
 
+// WritesSupported reports whether sift export can write on this platform
+// (export.WritesSupported; simulate a platform without with
+// -tags sift_nolock).
+var WritesSupported = export.WritesSupported
+
+// requireWrites skips a test that needs a successful writing export.
+func requireWrites(t *testing.T) {
+	t.Helper()
+	if !WritesSupported() {
+		t.Skip("this platform cannot lock a run, so sift export is dry-run only (export.WritesSupported is false)")
+	}
+}
+
+// exportArgs is "export" plus args, with --dry-run where writes are
+// unsupported: for checks a dry run reaches the same way.
+func exportArgs(args ...string) []string {
+	out := append([]string{"export"}, args...)
+	if !WritesSupported() {
+		out = append(out, "--dry-run")
+	}
+	return out
+}
+
+// TestExportNativeFallback runs only where writes are unsupported: sift
+// export exits 1 with the platform's refusal and writes nothing, and
+// --dry-run works.
+func TestExportNativeFallback(t *testing.T) {
+	if WritesSupported() {
+		t.Skip("this platform can export; see -tags sift_nolock for the fallback")
+	}
+	e := newCLI(t)
+	run := e.audited()
+	code, out, errs := e.sift("export")
+	if code != ExitError || !strings.Contains(errs, "cannot serialize export index updates on "+runtime.GOOS) ||
+		!strings.Contains(errs, "exporting is not supported here (use --dry-run to preview)") {
+		t.Errorf("export: %d\n%s\n%s", code, out, errs)
+	}
+	if _, err := os.Lstat(run.Path(storage.ExportDir)); !os.IsNotExist(err) {
+		t.Errorf("refused export created %s: %v", storage.ExportDir, err)
+	}
+	code, out, errs = e.sift("export", "--dry-run")
+	if code != ExitOK || !strings.Contains(out, "would write") || !strings.Contains(out, "Nothing was written.") {
+		t.Errorf("export --dry-run: %d\n%s\n%s", code, out, errs)
+	}
+	if _, err := os.Lstat(run.Path(storage.ExportDir)); !os.IsNotExist(err) {
+		t.Errorf("dry run created %s: %v", storage.ExportDir, err)
+	}
+}
+
 var fingerprintRE = regexp.MustCompile(`sift-[0-9a-f]{12}`)
 
 func TestExportDefaultWritesConfirmed(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	code, out, errs := e.sift("export")
@@ -130,6 +182,7 @@ func TestExportDefaultWritesConfirmed(t *testing.T) {
 }
 
 func TestExportRerunIsIdempotent(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	if code, out, errs := e.sift("export"); code != ExitOK {
@@ -165,6 +218,7 @@ func TestExportRerunIsIdempotent(t *testing.T) {
 }
 
 func TestExportStates(t *testing.T) {
+	requireWrites(t)
 	e := newCLI(t)
 	run := e.audited()
 	if code, out, errs := e.sift("export"); code != ExitOK {
@@ -195,7 +249,12 @@ func TestExportStates(t *testing.T) {
 	if code, out, _ := e.sift("export", "--state", "unvalidated"); code != ExitOK || !strings.Contains(out, "No unvalidated findings to export.") {
 		t.Errorf("no matches: %d\n%s", code, out)
 	}
+}
 
+// TestExportRejectsBadStates needs no write, so it runs on every platform.
+func TestExportRejectsBadStates(t *testing.T) {
+	e := newCLI(t)
+	e.audited()
 	bad := map[string]string{
 		"great":              `"great" is not one of`,
 		"rejected":           "rejected findings are not exported",
@@ -220,6 +279,8 @@ func TestExportDryRun(t *testing.T) {
 	if _, err := os.Stat(run.Path(storage.ExportDir)); !os.IsNotExist(err) {
 		t.Errorf("dry run created %s: %v", storage.ExportDir, err)
 	}
+	// The rest compares dry runs with a real export.
+	requireWrites(t)
 	if code, _, _ := e.sift("export"); code != ExitOK {
 		t.Fatal("export failed")
 	}
@@ -244,7 +305,7 @@ func TestExportRunSelection(t *testing.T) {
 	if first.ID > second.ID {
 		first, second = second, first
 	}
-	if code, out, errs := e.sift("export", "--run", first.ID); code != ExitOK || !strings.Contains(out, first.Path("export/CORR-001.md")) {
+	if code, out, errs := e.sift(exportArgs("--run", first.ID)...); code != ExitOK || !strings.Contains(out, first.Path("export/CORR-001.md")) {
 		t.Fatalf("--run: %d\n%s\n%s", code, out, errs)
 	}
 	if _, err := os.Stat(second.Path(storage.ExportDir)); !os.IsNotExist(err) {
@@ -268,10 +329,10 @@ func TestExportRunSelection(t *testing.T) {
 	if err := vrun.WriteJSON(storage.ManifestFile, m); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errs := e.sift("export"); code != ExitOK || !strings.Contains(out, second.Path("export/CORR-001.md")) {
+	if code, out, errs := e.sift(exportArgs()...); code != ExitOK || !strings.Contains(out, second.Path("export/CORR-001.md")) {
 		t.Errorf("default should export the latest audit run: %d\n%s\n%s", code, out, errs)
 	}
-	code, _, errs := e.sift("export", "--run", verifyID)
+	code, _, errs := e.sift(exportArgs("--run", verifyID)...)
 	if code != ExitError || !strings.Contains(errs, "is a verify run (of "+second.ID+")") || !strings.Contains(errs, "sift export --run "+second.ID) {
 		t.Errorf("verify run: %d %s", code, errs)
 	}
@@ -294,7 +355,7 @@ func TestExportIncompleteRunNotes(t *testing.T) {
 	if err := run.WriteJSON(storage.ManifestFile, m); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errs := e.sift("export")
+	code, out, errs := e.sift(exportArgs()...)
 	if code != ExitOK || !strings.HasPrefix(out, "Note: run "+run.ID+" is partial; findings may be incomplete.\n\n") || !strings.Contains(out, "CORR-001") {
 		t.Errorf("partial run: %d\n%s\n%s", code, out, errs)
 	}
@@ -304,10 +365,10 @@ func TestExportConfigTarget(t *testing.T) {
 	e := newCLI(t)
 	run := e.audited()
 	e.setExportTarget("markdown")
-	if code, out, errs := e.sift("export"); code != ExitOK || !strings.Contains(out, "to markdown") {
+	if code, out, errs := e.sift(exportArgs()...); code != ExitOK || !strings.Contains(out, "to markdown") {
 		t.Fatalf("target markdown: %d\n%s\n%s", code, out, errs)
 	}
-	if _, err := os.Stat(run.Path("export/CORR-001.md")); err != nil {
+	if _, err := os.Stat(run.Path("export/CORR-001.md")); WritesSupported() && err != nil {
 		t.Error(err)
 	}
 	e.setExportTarget("jira")
@@ -324,13 +385,13 @@ func TestExportRejectsForeignIndex(t *testing.T) {
 	if err := run.WriteJSON(storage.ExportIndexFile, other); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errs := e.sift("export"); code != ExitError || !strings.Contains(errs, "belongs to run 20200101T000000Z-abcdef") {
+	if code, _, errs := e.sift(exportArgs()...); code != ExitError || !strings.Contains(errs, "belongs to run 20200101T000000Z-abcdef") {
 		t.Errorf("foreign index: %d %s", code, errs)
 	}
 	if err := os.WriteFile(run.Path(storage.ExportIndexFile), []byte(`{"kind":"export_index"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errs := e.sift("export"); code != ExitError || !strings.Contains(errs, storage.ExportIndexFile) {
+	if code, _, errs := e.sift(exportArgs()...); code != ExitError || !strings.Contains(errs, storage.ExportIndexFile) {
 		t.Errorf("invalid index: %d %s", code, errs)
 	}
 }
