@@ -1,0 +1,919 @@
+{
+  "bench_version": 1,
+  "created_at": "2026-12-03T01:18:14.894721Z",
+  "sift": {
+    "commit": "98244830d490315c5a05719954475b7dd97461d5",
+    "dirty": false
+  },
+  "harness": {
+    "name": "claude-code",
+    "version": "2.1.335",
+    "model": "sonnet"
+  },
+  "agents": {
+    "architecture": {
+      "version": "1",
+      "sha256": "1e3774eebbd512d2b363e601efe426e438f77cd09c11c96d262cdd07e8777198"
+    },
+    "correctness": {
+      "version": "1",
+      "sha256": "2789343223be46e28279f89da286bce77dc25ed6d0437471c435edb3add4a26b"
+    },
+    "discovery": {
+      "version": "1",
+      "sha256": "7a6e6c92c17e0d9cb1a9316b343c6b9154dadfab580dade022f249c96142982d"
+    },
+    "pruv": {
+      "version": "2",
+      "sha256": "fc83e3f5a3eb03117b66673d5580630b07545b05396babb58714750fbdf4b212"
+    }
+  },
+  "config": {
+    "reviewers": [
+      "architecture",
+      "correctness"
+    ],
+    "max_findings_per_reviewer": 8
+  },
+  "matching": {
+    "rules": "match/v1",
+    "line_tolerance": 3,
+    "max_location_span": 60
+  },
+  "trials": 1,
+  "cost": {
+    "estimate": {
+      "kind": "total",
+      "model": "files_x_reviewers_plus_pruv/v1",
+      "files": 31,
+      "reviewers": 6,
+      "pruv_calls_low": 24,
+      "pruv_calls_high": 48,
+      "rates": {
+        "discovery_usd": 0.5,
+        "file_review_usd": 0.02,
+        "pruv_call_usd": 0.3
+      },
+      "harness_enforces_budget": true,
+      "discovery_usd": 1.5,
+      "reviewers_usd": 1.24,
+      "pruv_low_usd": 7.2,
+      "pruv_high_usd": 14.4,
+      "low_usd": 9.94,
+      "high_usd": 17.14
+    },
+    "budget_usd": 26,
+    "actual_usd": 1.017765,
+    "charged_usd": 1.017765,
+    "executions": 27,
+    "reported_executions": 27,
+    "capped_executions": 0,
+    "refused_executions": 0
+  },
+  "fixtures": [
+    {
+      "name": "invoicer",
+      "source_digest": "sha256:edfdfcaf5c58139250ef17eac86543cbb34393519031987a6400de7ce5c8d1ba",
+      "key_digest": "sha256:28db566951966482aa649679deea6bf60ede790b1dfec55212fe1b6b8c97d98a",
+      "runs": [
+        {
+          "trial": 1,
+          "run_id": "20261203T011815Z-a1f6f6",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "status": "completed",
+          "complete": true,
+          "approval": "within_budget",
+          "actual_usd": 0.480876,
+          "charged_usd": 0.480876,
+          "executions": 11,
+          "observations": [
+            {
+              "id": "ARCH-001",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Money modeled as float across persistence, domain and reports",
+              "locations": [
+                {
+                  "path": "invoicer/models.py",
+                  "start_line": 65,
+                  "end_line": 69
+                },
+                {
+                  "path": "invoicer/repository.py",
+                  "start_line": 16,
+                  "end_line": 23
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-002",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "CLI reaches into repository's private connection; reports contain raw SQL",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 89,
+                  "end_line": 92
+                },
+                {
+                  "path": "invoicer/reports.py",
+                  "start_line": 52,
+                  "end_line": 60
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-003",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Import workflow embedded in CLI handler and not atomic",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 36,
+                  "end_line": 52
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-004",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Invoice aggregate shares a mutable default list",
+              "locations": [
+                {
+                  "path": "invoicer/models.py",
+                  "start_line": 32,
+                  "end_line": 49
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-001",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Shared mutable default lines=[] makes all imported invoices share one line list",
+              "locations": [
+                {
+                  "path": "invoicer/models.py",
+                  "start_line": 38,
+                  "end_line": 49
+                },
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 43,
+                  "end_line": 50
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-002",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "is_paid uses exact float equality and ignores overpayment",
+              "locations": [
+                {
+                  "path": "invoicer/models.py",
+                  "start_line": 60,
+                  "end_line": 69
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-003",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "summarize raises ZeroDivisionError for an empty invoice list",
+              "locations": [
+                {
+                  "path": "invoicer/reports.py",
+                  "start_line": 28,
+                  "end_line": 37
+                },
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 67,
+                  "end_line": 73
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-004",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Import is not atomic across invoices and fails with raw tracebacks on bad rows",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 36,
+                  "end_line": 52
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jobrunner",
+      "source_digest": "sha256:ffb89d51a04b4c9d275503ba75fd6140db435f6e1de6d8e9be0dff2f7ff57e5a",
+      "key_digest": "sha256:46820fbd0f8e9587a00fb4458c0590ab375d59bd95c0f1e77f67535cf9c05519",
+      "runs": [
+        {
+          "trial": 1,
+          "run_id": "20261203T012005Z-a17f15",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "status": "completed",
+          "complete": true,
+          "approval": "within_budget",
+          "actual_usd": 0.316184,
+          "charged_usd": 0.316185,
+          "executions": 11,
+          "observations": [
+            {
+              "id": "ARCH-001",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Attempt counting split between worker and queue; failures never increment attempts",
+              "locations": [
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 58,
+                  "end_line": 77
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-002",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "drain() does not await its lanes, so shutdown exits with work unfinished",
+              "locations": [
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 33,
+                  "end_line": 45
+                },
+                {
+                  "path": "src/index.ts",
+                  "start_line": 27,
+                  "end_line": 36
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-003",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Queue depends on Express Request and doubles as the validation boundary",
+              "locations": [
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 1,
+                  "end_line": 2
+                },
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 31,
+                  "end_line": 38
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-004",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "statusCache in the router shadows the store with stale statuses",
+              "locations": [
+                {
+                  "path": "src/api.ts",
+                  "start_line": 12,
+                  "end_line": 22
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-005",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Unbounded in-memory store with no persistence boundary",
+              "locations": [
+                {
+                  "path": "src/store.ts",
+                  "start_line": 1,
+                  "end_line": 80
+                },
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 61,
+                  "end_line": 73
+                }
+              ],
+              "state": "needs_investigation",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-001",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Failed attempts are never counted, so retries are unbounded and backoff never grows",
+              "locations": [
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 65,
+                  "end_line": 76
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-002",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "drain() does not await the lanes, so shutdown exits with jobs unfinished",
+              "locations": [
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 33,
+                  "end_line": 45
+                },
+                {
+                  "path": "src/index.ts",
+                  "start_line": 34,
+                  "end_line": 35
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-003",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "statusCache pins the first observed status forever",
+              "locations": [
+                {
+                  "path": "src/api.ts",
+                  "start_line": 20,
+                  "end_line": 22
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ledger",
+      "source_digest": "sha256:2352b576aa03b611b06da3c10b22c6db52f4a0a1060ead68b8ad4c8a381d02e5",
+      "key_digest": "sha256:73a757abb16373171b5dc6479f223fda54f1f150f4fd477f0a08f2b3bbf25e88",
+      "runs": [
+        {
+          "trial": 1,
+          "run_id": "20261203T012128Z-d4d8cd",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "status": "completed",
+          "complete": true,
+          "approval": "within_budget",
+          "actual_usd": 0.220705,
+          "charged_usd": 0.220704,
+          "executions": 5,
+          "observations": [
+            {
+              "id": "CORR-001",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Transfer is non-atomic: debit not rolled back if credit fails; overdraft race",
+              "locations": [
+                {
+                  "path": "ledger/transfer.go",
+                  "start_line": 40,
+                  "end_line": 61
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-002",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "listAccounts slice out of range panics on short last page",
+              "locations": [
+                {
+                  "path": "api/handler.go",
+                  "start_line": 59,
+                  "end_line": 63
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "scores": {
+    "rules_version": "match/v1",
+    "trials": 1,
+    "aggregate": {
+      "runs": 3,
+      "incomplete_runs": 0,
+      "unattributed": 0,
+      "candidate": {
+        "reviewers": {
+          "architecture": {
+            "findings": 9,
+            "tp": 7,
+            "decoys_flagged": 0,
+            "unkeyed": 1,
+            "known": 0,
+            "duplicates": 1,
+            "off_category_tp": 4,
+            "defects": 4,
+            "defects_found": 3,
+            "precision": 0.875,
+            "recall": 0.75
+          },
+          "correctness": {
+            "findings": 9,
+            "tp": 8,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 1,
+            "off_category_tp": 1,
+            "defects": 8,
+            "defects_found": 7,
+            "precision": 1,
+            "recall": 0.875
+          }
+        },
+        "overall": {
+          "findings": 18,
+          "tp": 10,
+          "decoys_flagged": 0,
+          "unkeyed": 1,
+          "known": 0,
+          "duplicates": 7,
+          "off_category_tp": 0,
+          "defects": 12,
+          "defects_found": 10,
+          "precision": 0.9090909090909091,
+          "recall": 0.8333333333333334
+        }
+      },
+      "final": {
+        "reviewers": {
+          "architecture": {
+            "findings": 8,
+            "tp": 7,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 1,
+            "off_category_tp": 4,
+            "defects": 4,
+            "defects_found": 3,
+            "precision": 1,
+            "recall": 0.75
+          },
+          "correctness": {
+            "findings": 9,
+            "tp": 8,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 1,
+            "off_category_tp": 1,
+            "defects": 8,
+            "defects_found": 7,
+            "precision": 1,
+            "recall": 0.875
+          }
+        },
+        "overall": {
+          "findings": 17,
+          "tp": 10,
+          "decoys_flagged": 0,
+          "unkeyed": 0,
+          "known": 0,
+          "duplicates": 7,
+          "off_category_tp": 0,
+          "defects": 12,
+          "defects_found": 10,
+          "precision": 1,
+          "recall": 0.8333333333333334
+        }
+      },
+      "pruv": {
+        "precision": 1,
+        "recall": 0.8333333333333334,
+        "defects_found": 10,
+        "defects_accepted": 10,
+        "retention": 1,
+        "defects_lost_by": {
+          "pruv_reject": 0,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "decoys_flagged": 0,
+        "decoys_rejected": 0,
+        "decoys_rejected_by": {
+          "pruv_reject": 0,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "decoys_accepted": 0,
+        "decoys_unresolved": 0,
+        "decoys_not_flagged": 8,
+        "decoy_rejection_rate": null,
+        "unvalidated": 0
+      }
+    },
+    "fixtures": {
+      "invoicer": {
+        "runs": 1,
+        "incomplete_runs": 0,
+        "unattributed": 0,
+        "candidate": {
+          "reviewers": {
+            "architecture": {
+              "findings": 4,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 2,
+              "defects": 1,
+              "defects_found": 1,
+              "precision": 1,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 4,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 3,
+              "precision": 1,
+              "recall": 1
+            }
+          },
+          "overall": {
+            "findings": 8,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 4,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "final": {
+          "reviewers": {
+            "architecture": {
+              "findings": 4,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 2,
+              "defects": 1,
+              "defects_found": 1,
+              "precision": 1,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 4,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 3,
+              "precision": 1,
+              "recall": 1
+            }
+          },
+          "overall": {
+            "findings": 8,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 4,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "pruv": {
+          "precision": 1,
+          "recall": 1,
+          "defects_found": 4,
+          "defects_accepted": 4,
+          "retention": 1,
+          "defects_lost_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_flagged": 0,
+          "decoys_rejected": 0,
+          "decoys_rejected_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_accepted": 0,
+          "decoys_unresolved": 0,
+          "decoys_not_flagged": 2,
+          "decoy_rejection_rate": null,
+          "unvalidated": 0
+        }
+      },
+      "jobrunner": {
+        "runs": 1,
+        "incomplete_runs": 0,
+        "unattributed": 0,
+        "candidate": {
+          "reviewers": {
+            "architecture": {
+              "findings": 5,
+              "tp": 4,
+              "decoys_flagged": 0,
+              "unkeyed": 1,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 2,
+              "defects": 2,
+              "defects_found": 2,
+              "precision": 0.8,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 3,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 1,
+              "defects": 2,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 1
+            }
+          },
+          "overall": {
+            "findings": 8,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 1,
+            "known": 0,
+            "duplicates": 3,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 0.8,
+            "recall": 1
+          }
+        },
+        "final": {
+          "reviewers": {
+            "architecture": {
+              "findings": 4,
+              "tp": 4,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 2,
+              "defects": 2,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 3,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 1,
+              "defects": 2,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 1
+            }
+          },
+          "overall": {
+            "findings": 7,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 3,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "pruv": {
+          "precision": 1,
+          "recall": 1,
+          "defects_found": 4,
+          "defects_accepted": 4,
+          "retention": 1,
+          "defects_lost_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_flagged": 0,
+          "decoys_rejected": 0,
+          "decoys_rejected_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_accepted": 0,
+          "decoys_unresolved": 0,
+          "decoys_not_flagged": 3,
+          "decoy_rejection_rate": null,
+          "unvalidated": 0
+        }
+      },
+      "ledger": {
+        "runs": 1,
+        "incomplete_runs": 0,
+        "unattributed": 0,
+        "candidate": {
+          "reviewers": {
+            "architecture": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 1,
+              "defects_found": 0,
+              "precision": null,
+              "recall": 0
+            },
+            "correctness": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 0.6666666666666666
+            }
+          },
+          "overall": {
+            "findings": 2,
+            "tp": 2,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 2,
+            "precision": 1,
+            "recall": 0.5
+          }
+        },
+        "final": {
+          "reviewers": {
+            "architecture": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 1,
+              "defects_found": 0,
+              "precision": null,
+              "recall": 0
+            },
+            "correctness": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 0.6666666666666666
+            }
+          },
+          "overall": {
+            "findings": 2,
+            "tp": 2,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 2,
+            "precision": 1,
+            "recall": 0.5
+          }
+        },
+        "pruv": {
+          "precision": 1,
+          "recall": 0.5,
+          "defects_found": 2,
+          "defects_accepted": 2,
+          "retention": 1,
+          "defects_lost_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_flagged": 0,
+          "decoys_rejected": 0,
+          "decoys_rejected_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_accepted": 0,
+          "decoys_unresolved": 0,
+          "decoys_not_flagged": 3,
+          "decoy_rejection_rate": null,
+          "unvalidated": 0
+        }
+      }
+    }
+  }
+}

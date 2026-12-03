@@ -1,7 +1,8 @@
 # ADR 0008: Benchmark finding quality against planted defects and decoys
 
-**Status:** accepted. The scoring core lands first; the fixtures, the
-driver, and the baseline land in follow-up changes.
+**Status:** accepted and implemented: the scoring core, the fixtures,
+the driver, and the first baseline (`bench/baseline.json`, recorded
+2026-12-03 with claude-code 2.1.335, model sonnet, 1 trial) have landed.
 
 ## Context
 
