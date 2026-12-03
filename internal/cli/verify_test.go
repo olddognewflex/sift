@@ -566,3 +566,42 @@ func TestVerifyPath(t *testing.T) {
 		}
 	}
 }
+
+// An explicitly empty --run must not fall back to the latest audit, which in a
+// shared runs directory may belong to another repository.
+func TestVerifyEmptyRun(t *testing.T) {
+	e, _ := newVerifyCLI(t)
+	e.commitFix()
+	e.h.Responders["pruv"] = testutil.VerifyPruv(fixedOne)
+	const refusal = "--run needs a run ID; omit it to verify the latest audit run"
+	for _, args := range [][]string{{"--run", ""}, {"--run="}, {"--run", "  "}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			runs, calls := e.runIDs(), len(e.h.Calls())
+			code, out, errs := e.sift(append([]string{"verify"}, args...)...)
+			if code != ExitError || out != "" || !strings.Contains(errs, refusal) {
+				t.Errorf("exit %d\n%s\n%s", code, out, errs)
+			}
+			if len(e.runIDs()) != len(runs) || len(e.h.Calls()) != calls {
+				t.Errorf("refusal created %d run(s) and made %d agent call(s)", len(e.runIDs())-len(runs), len(e.h.Calls())-calls)
+			}
+		})
+	}
+	// Omitting --run still selects the latest audit.
+	if code, out, errs := e.sift("verify"); code != ExitOK {
+		t.Errorf("verify without --run: exit %d\n%s\n%s", code, out, errs)
+	}
+}
+
+// An explicitly empty --outcome gets the enum error instead of listing every
+// finding, even when the run exists.
+func TestFindingsEmptyOutcome(t *testing.T) {
+	e, audit := newVerifyCLI(t)
+	for _, args := range [][]string{{"--outcome", ""}, {"--outcome="}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			code, out, errs := e.sift(append([]string{"findings", "--run", audit}, args...)...)
+			if code != ExitError || out != "" || !strings.Contains(errs, "--outcome must be one of [fixed still_present cannot_tell unverified]") {
+				t.Errorf("exit %d\n%s\n%s", code, out, errs)
+			}
+		})
+	}
+}

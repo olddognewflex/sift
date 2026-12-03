@@ -415,7 +415,8 @@ listed only if it matches both.`,
 			if state != "" && !contract.Valid(contract.ValidationState(state)) {
 				return fmt.Errorf("--state must be one of %v", contract.ValidationState("").Enum())
 			}
-			if outcome != "" && !contract.Valid(contract.VerifyOutcome(outcome)) {
+			// Changed, not non-empty: --outcome "" must not list every finding.
+			if cmd.Flags().Changed("outcome") && !contract.Valid(contract.VerifyOutcome(outcome)) {
 				return fmt.Errorf("--outcome must be one of %v", contract.VerifyOutcome("").Enum())
 			}
 			_, store, err := load()

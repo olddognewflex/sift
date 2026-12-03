@@ -40,6 +40,12 @@ Exit status: 0 completed, 2 partial (some findings could not be verified),
 or refused.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// An empty --run (say, an unset "$AUDIT_ID") would fall back to
+			// the latest audit in the store, which may belong to another
+			// repository; only omitting the flag selects the latest.
+			if cmd.Flags().Changed("run") && strings.TrimSpace(runID) == "" {
+				return errors.New("--run needs a run ID; omit it to verify the latest audit run")
+			}
 			// Dropping an empty ID could leave the selection empty, which
 			// means every finding: more spend than was asked for.
 			if slices.Contains(findingIDs, "") {
