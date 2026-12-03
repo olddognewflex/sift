@@ -49,7 +49,14 @@ func TestDefaultHarness(t *testing.T) {
 	}
 }
 
+// audit and verify share the harness overrides.
 func TestAuditHarnessFlag(t *testing.T) {
+	for _, verb := range []string{"audit", "verify"} {
+		t.Run(verb, func(t *testing.T) { testHarnessFlag(t, verb) })
+	}
+}
+
+func testHarnessFlag(t *testing.T, verb string) {
 	e := newCLI(t)
 	cfg := "version: 1\nstorage: {runs_dir: " + e.runs + "}\nharness: {name: claude-code, binary: /opt/claude, model: opus}\n"
 	if err := os.WriteFile(e.cfgPath, []byte(cfg), 0o644); err != nil {
@@ -70,13 +77,13 @@ func TestAuditHarnessFlag(t *testing.T) {
 				got = c.Harness
 				return nil, errors.New("stop")
 			}}
-		Execute(context.Background(), d, append([]string{"--config", e.cfgPath, "audit", e.repo}, tc.args...))
+		Execute(context.Background(), d, append([]string{"--config", e.cfgPath, verb, e.repo}, tc.args...))
 		if got != tc.want {
 			t.Errorf("%v: harness config %+v, want %+v", tc.args, got, tc.want)
 		}
 	}
 	var stderr bytes.Buffer
-	code := Execute(context.Background(), Deps{Stdout: io.Discard, Stderr: &stderr, Version: "test"}, []string{"--config", e.cfgPath, "audit", e.repo, "--harness", "codex"})
+	code := Execute(context.Background(), Deps{Stdout: io.Discard, Stderr: &stderr, Version: "test"}, []string{"--config", e.cfgPath, verb, e.repo, "--harness", "codex"})
 	if code == ExitOK || !strings.Contains(stderr.String(), "codex") {
 		t.Errorf("unknown harness: code %d, stderr %q", code, stderr.String())
 	}

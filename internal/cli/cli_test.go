@@ -31,6 +31,8 @@ type cliEnv struct {
 	// non-terminal stdin, as in a script or CI.
 	stdin io.Reader
 	tty   bool
+	// now is the CLI's clock; nil means time.Now.
+	now func() time.Time
 }
 
 func newCLI(t *testing.T) *cliEnv {
@@ -56,7 +58,7 @@ func (e *cliEnv) siftCtx(ctx context.Context, args ...string) (code int, stdout,
 		stdin = strings.NewReader("")
 	}
 	d := Deps{Stdout: &out, Stderr: &errb, Version: "test", Stdin: stdin, Interactive: func() bool { return e.tty },
-		NewHarness: func(config.Config) (harness.Harness, error) { return e.h, nil }}
+		NewHarness: func(config.Config) (harness.Harness, error) { return e.h, nil }, Now: e.now}
 	code = Execute(ctx, d, append([]string{"--config", e.cfgPath}, args...))
 	return code, out.String(), errb.String()
 }

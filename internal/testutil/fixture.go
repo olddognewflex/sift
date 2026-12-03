@@ -3,7 +3,9 @@ package testutil
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/olddognewflex/sift/internal/contract"
 	"github.com/olddognewflex/sift/internal/harness"
@@ -24,6 +26,23 @@ func Max(xs []float64) float64 {
 	return m
 }
 `
+
+// FixedStatsSource is StatsSource with the loop bound CORR-001 cites
+// corrected.
+var FixedStatsSource = strings.Replace(StatsSource, "i < len(xs)-1;", "i < len(xs);", 1)
+
+// Monotonic returns a clock that advances one second per call, so run IDs
+// (second resolution) sort in creation order. It is safe for concurrent use.
+func Monotonic() func() time.Time {
+	var mu sync.Mutex
+	t := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		t = t.Add(time.Second)
+		return t
+	}
+}
 
 // StatsRepo creates the fixture repository.
 func StatsRepo(t *testing.T) string {

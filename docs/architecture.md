@@ -36,6 +36,31 @@ findings validated. Inside validation, each finding's Pruv execution runs
 through the same scheduler, under the same `max_parallel_agents` limit;
 each decision is saved as soon as it is made. The report always runs.
 
+```text
+sift verify [<path>] [--run ID] [--finding ID]...           (ADR 0006)
+  │
+  ├─ resolve audit run (default: latest audit) and select findings
+  │    (default: every confirmed and supported_risk) ─ refusals: no run created
+  ├─ probe harness
+  ├─ inspect repository ─────────── default: the audit's repository.path;
+  │                                  must contain the audited commit
+  ├─ apply dirty policy, runs-dir check, require Pruv version 3
+  ├─ estimate cost ──────────────── cost.ForVerify; over budget: confirm or refuse
+  ├─ create run dir (manifest.verifies links the audit), copy selected findings
+  ├─ export read-only snapshot ──── <run>/source; identical digest: no agent runs
+  │
+  ├─ verification
+  │    ├─ relocate cited evidence in the new snapshot
+  │    ├─ Pruv, one execution per finding
+  │    └─ verify gate (code) ──────────────────── artifacts/verification.json
+  │
+  ├─ integrity check
+  └─ report ────────────── code ─── report/verification.md, report/report.json
+```
+
+The audit run is only read. A verify run's task graph is
+`verification → report`.
+
 ## Packages
 
 | Package | Responsibility |
@@ -47,7 +72,7 @@ each decision is saved as soon as it is made. The report always runs.
 | `internal/schema` | JSON Schema generation from contract types (for harness and `schemas/`), and validation for harnesses without native schema support |
 | `internal/source` | Git inspection, snapshot export and file count, dirty-tree policy, repository fingerprint |
 | `internal/cost` | Pure pre-run cost model shared by audit, verify, and benchmark: estimate, budget check, display lines labelled with the caller's budget setting (ADR 0007) |
-| `internal/storage` | Run directories, atomic artifact writes, run lookup |
+| `internal/storage` | Run directories, atomic artifact writes, run lookup (latest audit run, the verify runs of an audit) |
 | `internal/agent` | Agent definition loading (embedded `agents/*.md` or override dir) |
 | `internal/harness` | Harness interface, request/result, typed errors |
 | `internal/harness/claudecode` | Claude Code adapter (ADR 0002) |
@@ -55,9 +80,9 @@ each decision is saved as soon as it is made. The report always runs.
 | `internal/harness/internal/proc` | Shared harness subprocess lifecycle: timeout, cancellation, process-group kill |
 | `internal/harness/fake` | Deterministic harness for tests |
 | `internal/harness/conformance` | Live suite every adapter must pass: isolation, structured output, timeouts, budgets |
-| `internal/findings` | Finding IDs, mechanical evidence checks, state transitions, evidence gate |
-| `internal/audit` | Orchestrator: scheduler, task implementations, retries, run state |
-| `internal/report` | Deterministic Markdown reports from persisted artifacts |
+| `internal/findings` | Finding IDs, mechanical evidence checks, state transitions, evidence gate; for verify, evidence relocation and the verify gate |
+| `internal/audit` | Orchestrator for audit (`Run`) and verify (`Verify`) runs: scheduler, task implementations, retries, run state |
+| `internal/report` | Deterministic Markdown reports from persisted artifacts (four audit reports, or `verification.md` for a verify run) |
 | `internal/bench` | Benchmark (ADR 0008, `docs/benchmark.md`): offline, pure scoring (answer keys, fixture loading and digests, observations from a run, matching rules, precision and recall); the live driver (estimate, per-audit budget check, a per-execution budget guard shared by every audit, one `audit.Run` per fixture and trial, interruptible); results files, rescoring, and comparison with the committed baseline. The live run is the `SIFT_BENCH=1` test `TestBenchLive` (`make bench`) |
 
 There is only one interface that real code substitutes:
@@ -80,6 +105,7 @@ enforces the JSON Schema.
 | Candidate findings | `FindingSet` of `Finding` | `artifacts/candidates.json` |
 | Validation decisions | `DecisionSet` of `DecisionRecord` (wraps Pruv's `ValidationDecision`) | `artifacts/decisions.json` |
 | Final findings | `FindingSet` | `artifacts/findings.json` |
+| Verify outcomes | `VerificationSet` of `VerificationRecord` (wraps Pruv's `ValidationDecision`) | `artifacts/verification.json` |
 | Agent execution result | `ExecutionResult` | `executions/<task>/…/attempt-N/result.json` |
 | Report metadata | `ReportMeta` | `report/report.json` |
 
@@ -89,6 +115,15 @@ once all findings have been attempted. A run whose validation did not
 finish (interrupted, or still running) has no `findings.json`. Its states
 are derived from `candidates.json` and the decisions recorded so far, and
 any finding without a decision is `unvalidated`.
+
+A verify run's manifest has `verifies` (`VerifyTarget`: the audit run, its
+revision and snapshot digest, the selected finding IDs, and the SHA-256 of
+its `findings.json`); it is absent on audit runs. The verify run's
+`findings.json` holds the selected findings copied unchanged, with their
+states at the audit, and `verification.json` is the canonical outcome
+record. A selected finding without a record is `unverified`. The link from
+an audit run to its verify runs is derived by scanning manifests, never
+stored.
 
 Published JSON Schemas live in `schemas/`, generated from the Go types (`make
 schemas`). A test fails if they drift.
@@ -124,19 +159,18 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   `findings.json`. If validation did not finish, the report derives it the
   same way from the decisions recorded so far, so the run still reports
   correctly.
-- Final states never change after the run. `sift verify` (not implemented
-  yet) re-checks findings at a later revision in a new run linked to the
-  original, and records outcomes there (`fixed`, `still_present`,
-  `cannot_tell`, `unverified`); see
-  [ADR 0006](decisions/0006-verify-runs.md) (proposed).
+- Final states never change after the run. `sift verify` re-checks
+  findings at a later revision in a new run linked to the original, and
+  records outcomes there (`fixed`, `still_present`, `cannot_tell`,
+  `unverified`); see [ADR 0006](decisions/0006-verify-runs.md).
 
 ## Run status
 
-| Status | Meaning | `sift audit` exit |
+| Status | Meaning | `sift audit` / `sift verify` exit |
 |---|---|---|
-| `completed` | Every task succeeded | 0 |
-| `partial` | Discovery succeeded, some later task failed; report marked partial | 2 |
-| `failed` | Discovery failed, or orchestration or reporting failed | 1 |
+| `completed` | Every task succeeded (verify: every finding has an outcome other than `unverified`) | 0 |
+| `partial` | Audit: discovery succeeded, some later task failed. Verify: a Pruv execution failed, so some findings are `unverified`. Report marked partial | 2 |
+| `failed` | Audit: discovery failed. Verify: every finding is `unverified`. Either: orchestration or reporting failed | 1 |
 | `interrupted` | Canceled (SIGINT/SIGTERM); completed work and a partial report are kept | 130 |
 | `running` | In progress. `sift status` reports `interrupted` if the recorded PID is gone | n/a |
 
@@ -202,5 +236,5 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   bounded by `max_findings_per_reviewer`; each execution by
   `agents.max_budget_usd` (not enforceable on Kiro, ADR 0005).
 - **Not implemented yet:** additional reviewers (performance, security,
-  …), resuming an interrupted run, `sift verify`, and execution evidence
+  …), resuming an interrupted run, and execution evidence
   (would need a sandboxed command policy).

@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,19 +28,6 @@ var (
 	investigate = testutil.Decision(contract.VerdictInvestigate, "")
 )
 
-// monotonic returns a clock that advances one second per call, so run IDs
-// (second resolution) sort in creation order.
-func monotonic() func() time.Time {
-	var mu sync.Mutex
-	t := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	return func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		t = t.Add(time.Second)
-		return t
-	}
-}
-
 // venv is an audited fixture repository ready to verify. The audit leaves
 // ARCH-001 supported_risk and CORR-001 confirmed (TestAuditCompletes).
 type venv struct {
@@ -52,7 +38,7 @@ type venv struct {
 
 func newVerifyEnv(t *testing.T) *venv {
 	t.Helper()
-	v := &venv{env: newEnv(t), now: monotonic()}
+	v := &venv{env: newEnv(t), now: testutil.Monotonic()}
 	res, err := Run(context.Background(), Options{RepoPath: v.repo, Config: v.cfg, Harness: v.h, Store: v.store, SiftVersion: "test", Now: v.now})
 	if err != nil || res.Manifest.Status != contract.RunCompleted {
 		t.Fatalf("audit: %v, %v", err, res)
@@ -128,12 +114,9 @@ func wantOutcomes(t *testing.T, run *storage.Run, want map[string]contract.Verif
 	return recs
 }
 
-// The fix corrects the loop bound CORR-001 cites.
-var fixedStats = strings.Replace(testutil.StatsSource, "i < len(xs)-1;", "i < len(xs);", 1)
-
 func TestVerifyFixedAndStillPresent(t *testing.T) {
 	v := newVerifyEnv(t)
-	v.commit(t, map[string]string{"stats.go": fixedStats})
+	v.commit(t, map[string]string{"stats.go": testutil.FixedStatsSource})
 	calls := len(v.h.Calls())
 	res := v.mustVerify(t, map[string]contract.ValidationDecision{"ARCH-001": accept, "CORR-001": reject})
 	m := res.Manifest
@@ -233,7 +216,7 @@ func TestVerifyLeavesOriginalUnchanged(t *testing.T) {
 	v := newVerifyEnv(t)
 	before := hashTree(t, v.audit.Run.Dir)
 	v.mustVerify(t, nil)
-	v.commit(t, map[string]string{"stats.go": fixedStats})
+	v.commit(t, map[string]string{"stats.go": testutil.FixedStatsSource})
 	res := v.mustVerify(t, map[string]contract.ValidationDecision{"ARCH-001": accept, "CORR-001": reject})
 	if _, err := report.Generate(res.Run, v.now); err != nil {
 		t.Fatal(err)
@@ -301,7 +284,7 @@ func TestVerifyRejectWithoutChangedCode(t *testing.T) {
 
 func TestVerifyPruvFailureIsUnverified(t *testing.T) {
 	v := newVerifyEnv(t)
-	v.commit(t, map[string]string{"stats.go": fixedStats})
+	v.commit(t, map[string]string{"stats.go": testutil.FixedStatsSource})
 	res, err := v.verify(t, context.Background(), map[string]contract.ValidationDecision{"ARCH-001": accept})
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +309,7 @@ func TestVerifyPruvFailureIsUnverified(t *testing.T) {
 func TestVerifyInterruptedKeepsRecords(t *testing.T) {
 	v := newVerifyEnv(t)
 	v.cfg.Audit.MaxParallelAgents = 1
-	v.commit(t, map[string]string{"stats.go": fixedStats})
+	v.commit(t, map[string]string{"stats.go": testutil.FixedStatsSource})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Findings are verified in ID order. ARCH-001's decision arrives and
@@ -460,7 +443,7 @@ func TestVerifyRefusals(t *testing.T) {
 			return nil
 		}, "does not contain commit"},
 		{"dirty tree", func(t *testing.T, v *venv) []func(*VerifyOptions) {
-			testutil.WriteFiles(t, v.repo, map[string]string{"stats.go": fixedStats})
+			testutil.WriteFiles(t, v.repo, map[string]string{"stats.go": testutil.FixedStatsSource})
 			return nil
 		}, "uncommitted"},
 		{"pre-v3 pruv", func(t *testing.T, v *venv) []func(*VerifyOptions) {
