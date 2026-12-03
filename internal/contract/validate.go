@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -494,6 +495,46 @@ func (r ReportMeta) Validate() error {
 	}
 	for _, o := range slices.Sorted(maps.Keys(r.OutcomeCounts)) {
 		checkEnum(&p, "outcome_counts", o)
+	}
+	return p.err()
+}
+
+// fingerprintPattern is the form of export.Fingerprint, which is also the
+// finding's label in exported issues.
+var fingerprintPattern = regexp.MustCompile(`^sift-[0-9a-f]{12}$`)
+
+func (x ExportIndex) Validate() error {
+	var p problems
+	x.Header.validate(&p, KindExportIndex)
+	// A missing or null entries field decodes to nil. Reading that as an
+	// empty index would let the next export overwrite a damaged one, so
+	// only an explicit [] means "no entries".
+	if x.Entries == nil {
+		p.add("entries", "required (use [] for none)")
+	}
+	type key struct {
+		id     string
+		target ExportTarget
+	}
+	seen := map[key]bool{}
+	for i, e := range x.Entries {
+		f := fmt.Sprintf("entries[%d]", i)
+		p.required(f+".finding_id", e.FindingID)
+		if !fingerprintPattern.MatchString(e.Fingerprint) {
+			p.add(f+".fingerprint", "%q does not match %s", e.Fingerprint, fingerprintPattern)
+		}
+		checkEnum(&p, f+".target", e.Target)
+		if e.Target == ExportMarkdown && !ValidRelPath(e.File) {
+			p.add(f+".file", "%q is not a clean run-relative path", e.File)
+		}
+		if e.ExportedAt.IsZero() {
+			p.add(f+".exported_at", "required")
+		}
+		k := key{e.FindingID, e.Target}
+		if seen[k] {
+			p.add(f, "duplicate entry for %s on target %s", e.FindingID, e.Target)
+		}
+		seen[k] = true
 	}
 	return p.err()
 }

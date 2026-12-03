@@ -222,12 +222,18 @@ sift verify [<path>] [--run ID] [--finding ID]...
 sift status [--run ID] [--json] # shows run state, tasks, cost, warnings, verify links
 sift findings [--state confirmed] [--outcome fixed] [--json]
 sift report [--regenerate]      # prints report paths, or rebuilds them from artifacts
+sift export [--run ID] [--state confirmed,supported_risk] [--dry-run]
 ```
 
 `sift audit` and `sift verify` exit with 0 when the run completed, 2 when results are partial, 130 when interrupted, and 1 when the run failed or was refused. A verify run where no finding could be verified (every finding `unverified`) is failed and exits 1.
 Before any agent runs, either command prints a cost estimate on stderr. If the high end exceeds `cost.budget_usd`, it asks for confirmation when stdin and stderr are both terminals; otherwise (scripts, CI, agent integrations, or stderr redirected to a file) it refuses with exit 1 and creates no run, unless you pass `--yes`. Only `y` or `yes` followed by Enter confirms.
 Runs are stored in `~/.sift/runs/<run-id>/`, which is never inside the audited repository.
 Each run directory holds the manifest, the read-only source snapshot, every agent prompt and its raw output, the validated artifacts, and the reports.
+
+`sift export` turns findings into issue documents, by default the confirmed findings of the latest audit run (never a verify run). `--state` names the full set of validation states to export; rejected and candidate findings are never exported.
+It writes one Markdown document per finding to `<run>/export/<finding-id>.md`, with front matter (`type`, `priority`, `labels`) that `tkt apply --new --file <doc>` accepts.
+Each document is labelled with the finding's fingerprint, `sift-<12 hex digits>`, computed from its category, title words, and file paths but not line numbers, so the same finding keeps its label across re-audits.
+`<run>/export/index.json` records every export, one entry per finding and target; exporting again rewrites only documents that changed and never duplicates entries. `--dry-run` writes nothing. Exports of one run are serialized with a file lock (flock), so on platforms without it, such as Windows, only `--dry-run` is supported. `export.target` in `sift.yaml` selects the target; Markdown is the only one so far.
 
 `sift verify` re-checks the confirmed and supported_risk findings of an audit run (the latest by default) against the repository's current revision, in a new run linked to the audit ([ADR 0006](docs/decisions/0006-verify-runs.md)). Each finding gets an outcome: `fixed`, `still_present`, `cannot_tell`, or `unverified`. The repository defaults to the path the audit recorded; pass a path if it has moved (it must contain the audited commit). `sift status` shows the link from both runs, and `sift findings --outcome` filters a verify run's findings by outcome.
 

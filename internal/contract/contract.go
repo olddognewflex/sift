@@ -23,6 +23,8 @@ const (
 	KindReportMeta = "report_metadata"
 	// KindVerification is a verify run's outcome record (ADR 0006).
 	KindVerification = "verification"
+	// KindExportIndex records what `sift export` wrote for a run.
+	KindExportIndex = "export_index"
 
 	SchemaVersion = 1
 )
@@ -471,4 +473,25 @@ type ReportMeta struct {
 	// findings per outcome.
 	VerifiesRun   string                `json:"verifies_run,omitempty"`
 	OutcomeCounts map[VerifyOutcome]int `json:"outcome_counts,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// Export
+
+// ExportEntry records one finding exported to one target. A finding has at
+// most one entry per target.
+type ExportEntry struct {
+	FindingID   string       `json:"finding_id"`
+	Fingerprint string       `json:"fingerprint" desc:"Stable identity of the finding across runs: sift- and 12 hex digits."`
+	Target      ExportTarget `json:"target"`
+	File        string       `json:"file,omitempty" desc:"Markdown target: run-relative path of the issue document."`
+	ExportedAt  time.Time    `json:"exported_at" desc:"When the exported document last changed."`
+}
+
+// ExportIndex is the persisted record of a run's exports
+// (export/index.json). Re-exporting replaces a finding's entry for that
+// target instead of adding another.
+type ExportIndex struct {
+	Header
+	Entries []ExportEntry `json:"entries"`
 }
