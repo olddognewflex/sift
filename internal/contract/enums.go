@@ -225,6 +225,19 @@ const (
 
 func (DirtyPolicy) Enum() []string { return []string{"refuse", "head", "include"} }
 
+// ExportTarget is where `sift export` sends findings. In configuration, an
+// empty target means "choose automatically" (see export.ResolveTarget); an
+// export index entry always names the concrete target.
+type ExportTarget string
+
+const (
+	// ExportMarkdown writes one Markdown issue document per finding into
+	// the run's export directory.
+	ExportMarkdown ExportTarget = "markdown"
+)
+
+func (ExportTarget) Enum() []string { return []string{"markdown"} }
+
 // CostApproval records why a run was allowed to spend: the outcome of
 // checking the high cost estimate against the whole-run budget.
 type CostApproval string

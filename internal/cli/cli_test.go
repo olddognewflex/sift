@@ -229,7 +229,7 @@ func TestStatusDetectsDeadProcess(t *testing.T) {
 
 func TestNoRuns(t *testing.T) {
 	e := newCLI(t)
-	for _, cmd := range []string{"status", "findings", "report"} {
+	for _, cmd := range []string{"status", "findings", "report", "export"} {
 		if code, _, errs := e.sift(cmd); code != ExitError || !strings.Contains(errs, "no audit runs found") {
 			t.Errorf("%s: %d %s", cmd, code, errs)
 		}

@@ -1,4 +1,4 @@
-.PHONY: build install install-integrations test race e2e conformance bench bench-rescore schemas lint clean
+.PHONY: build install install-integrations test test-nolock race e2e conformance bench bench-rescore schemas lint clean
 
 build:
 	go build -o bin/sift ./cmd/sift
@@ -17,6 +17,11 @@ install-integrations:
 
 test:
 	go test ./...
+
+# Run the tests as on a platform without flock (Windows, Solaris, AIX),
+# where sift export only supports --dry-run.
+test-nolock:
+	go test -tags sift_nolock ./...
 
 race:
 	go test -race ./...

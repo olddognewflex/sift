@@ -57,7 +57,8 @@ each decision is saved as soon as it is made. The report always runs.
 | `internal/harness/conformance` | Live suite every adapter must pass: isolation, structured output, timeouts, budgets |
 | `internal/findings` | Finding IDs, mechanical evidence checks, state transitions, evidence gate |
 | `internal/audit` | Orchestrator: scheduler, task implementations, retries, run state |
-| `internal/report` | Deterministic Markdown reports from persisted artifacts |
+| `internal/report` | Deterministic Markdown reports from persisted artifacts, and the issue body for one finding |
+| `internal/export` | `sift export`: finding fingerprints, target selection, Markdown issue documents in `tkt apply` format, and the export index |
 | `internal/bench` | Benchmark (ADR 0008, `docs/benchmark.md`): offline, pure scoring (answer keys, fixture loading and digests, observations from a run, matching rules, precision and recall); the live driver (estimate, per-audit budget check, a per-execution budget guard shared by every audit, one `audit.Run` per fixture and trial, interruptible); results files, rescoring, and comparison with the committed baseline. The live run is the `SIFT_BENCH=1` test `TestBenchLive` (`make bench`) |
 
 There is only one interface that real code substitutes:
@@ -82,6 +83,7 @@ enforces the JSON Schema.
 | Final findings | `FindingSet` | `artifacts/findings.json` |
 | Agent execution result | `ExecutionResult` | `executions/<task>/…/attempt-N/result.json` |
 | Report metadata | `ReportMeta` | `report/report.json` |
+| Export index | `ExportIndex` of `ExportEntry` (one per finding and target) | `export/index.json` |
 
 `artifacts/findings.json` is the canonical record of final finding states.
 Reports, `sift findings`, and `sift status` read it. Validation writes it

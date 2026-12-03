@@ -37,6 +37,7 @@ type Config struct {
 	Audit   AuditConfig   `yaml:"audit" json:"audit"`
 	Agents  AgentsConfig  `yaml:"agents" json:"agents"`
 	Cost    CostConfig    `yaml:"cost" json:"cost"`
+	Export  ExportConfig  `yaml:"export" json:"export"`
 }
 
 type StorageConfig struct {
@@ -92,6 +93,13 @@ type CostRates struct {
 	DiscoveryUSD  float64 `yaml:"discovery_usd" json:"discovery_usd"`
 	FileReviewUSD float64 `yaml:"file_review_usd" json:"file_review_usd"`
 	PruvCallUSD   float64 `yaml:"pruv_call_usd" json:"pruv_call_usd"`
+}
+
+// ExportConfig controls `sift export`.
+type ExportConfig struct {
+	// Target is where findings are exported. Empty chooses automatically,
+	// which is currently always markdown.
+	Target contract.ExportTarget `yaml:"target" json:"target"`
 }
 
 // Duration is a time.Duration written as a Go duration string ("15m").
@@ -227,6 +235,9 @@ func (c Config) Validate() error {
 	if !nonNegative(r.DiscoveryUSD) || !nonNegative(r.FileReviewUSD) || !nonNegative(r.PruvCallUSD) {
 		bad("cost.rates: rates must be non-negative finite numbers")
 	}
+	if t := c.Export.Target; t != "" && !contract.Valid(t) {
+		bad("export.target: %q is not one of %v (empty chooses automatically)", t, t.Enum())
+	}
 	return errors.Join(errs...)
 }
 
@@ -344,4 +355,11 @@ cost:
     file_review_usd: 0.02
     # One Pruv execution (one per candidate finding).
     pruv_call_usd: 0.30
+
+export:
+  # Where sift export sends findings. Supported:
+  #   markdown - one issue document per finding in <run>/export/, with
+  #              front matter that tkt apply accepts
+  # Empty chooses automatically (currently always markdown).
+  target: ""
 `
