@@ -1,6 +1,10 @@
 # ADR 0006: `sift verify` re-checks findings in a new, linked run
 
-**Status:** proposed
+**Status:** accepted and implemented: the contract and gate
+(`VerifyOutcome`, `findings.Relocate`, `findings.VerifyGate`), the report
+and storage support, the orchestrator (`audit.Verify`) with Pruv
+version 3, and the `sift verify` command with its `status` and
+`findings` display have landed.
 
 ## Context
 
@@ -51,7 +55,11 @@ original, and that the original run directory is never changed.
    takes `audit`'s `--dirty`, `--harness` and `--model` flags. Only Pruv
    runs, one execution per selected finding (`executions/verification/<ID>/`),
    through `Schedule` under `max_parallel_agents` with Pruv's timeout and
-   budget. Discovery, the plan, and the reviewers don't run. The fixed task
+   budget. Discovery, the plan, and the reviewers don't run. Before any
+   agent runs, verify prints the ADR 0007 cost estimate (`cost.ForVerify`:
+   one Pruv call per selected finding) and honours `cost.budget_usd` with
+   the same gate as `audit`: `--yes`, or the `[y/N]` prompt when stdin and
+   stderr are both terminals, else a refusal. The fixed task
    graph (ADR 0004) is `verification → report`. By default, every `confirmed`
    and `supported_risk` finding is selected. `--finding` narrows the
    selection. The prompt carries the finding, the original decision's
@@ -142,7 +150,10 @@ original, and that the original run directory is never changed.
    - `sift findings` adds an `OUTCOME` column and an `--outcome` filter,
      which is an error on audit runs. `STATE` is the state at the audit.
    - `sift status` shows `Verifies:` (run, revision, count) and `Outcomes:`
-     in place of `Findings:`.
+     in place of `Findings:`. On an audit run it shows `Verified by:` with
+     the IDs of the runs that verify it, and `--json` adds `verified_by`
+     (always present on audit runs, `[]` when none; absent on verify runs,
+     whose `manifest.verifies` holds the link).
    - `report.Generate` writes `report/verification.md` in place of the four
      audit reports. It shows both revisions, outcome counts, each finding's
      outcome and reason, its old and new evidence lines, Pruv's rationale,
@@ -152,7 +163,8 @@ original, and that the original run directory is never changed.
      defaults to the latest audit run.
    - Run statuses and exit codes match `audit`. Any `unverified` finding
      makes the run `partial` (exit 2); `--outcome unverified` lists the
-     findings to run again.
+     findings to run again. If every selected finding is `unverified`, the
+     run verified nothing and is `failed` (exit 1).
 
 8. **Refusals.** Sift refuses before creating a run if any of these hold:
    - The original run is not found or is itself a verify run.
@@ -170,6 +182,12 @@ original, and that the original run directory is never changed.
    - Nothing is selected.
    - The repository lacks the original commit.
    - The working tree is dirty and the policy is `refuse`.
+   - The runs directory is inside the repository (ADR 0001).
+   - The configured Pruv's instructions have no `## Verification tasks`
+     section (a Pruv older than version 3, or a custom one), so it would
+     re-check the finding as if validating it.
+   - The cost estimate exceeds `cost.budget_usd` and the run was not
+     approved (ADR 0007).
 
 ## Consequences
 

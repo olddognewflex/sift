@@ -109,7 +109,7 @@ func New(d Deps) *cobra.Command {
 		return cfg, storage.Store{Root: dir}, err
 	}
 
-	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load), exportCmd(d, load))
+	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), verifyCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load), exportCmd(d, load))
 	return root
 }
 
@@ -160,8 +160,7 @@ func initCmd(d Deps, configPath *string) *cobra.Command {
 }
 
 func auditCmd(d Deps, load loader) *cobra.Command {
-	var dirty, model, harnessName string
-	var yes bool
+	var flags runFlags
 	cmd := &cobra.Command{
 		Use:   "audit <path>",
 		Short: "Audit a Git repository",
@@ -181,61 +180,99 @@ Exit status: 0 completed, 2 partial (some stages failed; results incomplete),
 			if err != nil {
 				return err
 			}
-			if dirty != "" {
-				cfg.Audit.DirtyPolicy = contract.DirtyPolicy(dirty)
-			}
-			if harnessName != "" && harnessName != cfg.Harness.Name {
-				// A configured binary and model belong to the configured
-				// harness; switching harness uses the new one's defaults.
-				cfg.Harness = config.HarnessConfig{Name: harnessName}
-			}
-			if model != "" {
-				cfg.Harness.Model = model
-			}
-			if err := cfg.Validate(); err != nil {
-				return err
-			}
-			h, err := d.NewHarness(cfg)
+			h, err := flags.apply(d, &cfg)
 			if err != nil {
 				return err
 			}
 			res, err := audit.Run(cmd.Context(), audit.Options{
 				RepoPath: args[0], Config: cfg, Harness: h, Store: store,
 				SiftVersion: d.Version, Log: d.Stderr, Now: d.Now,
-				Preflight: spendGate(d, cfg.Cost.BudgetUSD, yes),
+				Preflight: spendGate(d, cfg.Cost.BudgetUSD, flags.yes),
 			})
-			if res == nil {
-				if err != nil && cmd.Context().Err() != nil {
-					return &ExitCodeError{ExitInterrupted, fmt.Errorf("audit interrupted before a run was created: %w", err)}
-				}
-				return err
+			if res != nil {
+				printRunSummary(d.Stdout, res, nil)
 			}
-			m := res.Manifest
-			fmt.Fprintf(d.Stdout, "\nRun:     %s\nStatus:  %s\nRevision: %s\n", res.Run.ID, m.Status, m.Repository.SourceRevision)
-			if paths, perr := report.Paths(res.Run); perr == nil {
-				fmt.Fprintf(d.Stdout, "Reports: %s\n", filepath.Dir(paths[0]))
-			}
-			fmt.Fprintf(d.Stdout, "Details: sift status --run %s\n", res.Run.ID)
-			switch {
-			case m.Status == contract.RunInterrupted && err != nil:
-				return &ExitCodeError{ExitInterrupted, fmt.Errorf("audit interrupted: %w", err)}
-			case m.Status == contract.RunInterrupted:
-				return &ExitCodeError{ExitInterrupted, errors.New("audit interrupted; results so far were saved")}
-			case err != nil:
-				return err
-			case m.Status == contract.RunPartial:
-				return &ExitCodeError{ExitPartial, errors.New("audit finished with incomplete results (see status)")}
-			case m.Status != contract.RunCompleted:
-				return fmt.Errorf("audit %s", m.Status)
-			}
-			return nil
+			return runExit(cmd.Context(), "audit", res, err)
 		},
 	}
-	cmd.Flags().StringVar(&dirty, "dirty", "", "dirty working tree policy: refuse, head, or include (overrides config)")
-	cmd.Flags().StringVar(&model, "model", "", "model passed to the harness (overrides config)")
-	cmd.Flags().StringVar(&harnessName, "harness", "", "agent harness: claude-code or kiro (overrides config; switching harness resets binary and model to its defaults)")
-	cmd.Flags().BoolVar(&yes, "yes", false, "proceed without confirmation when the cost estimate exceeds cost.budget_usd")
+	flags.register(cmd)
 	return cmd
+}
+
+// runFlags are the options audit and verify share.
+type runFlags struct {
+	dirty, model, harnessName string
+	yes                       bool
+}
+
+func (f *runFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.dirty, "dirty", "", "dirty working tree policy: refuse, head, or include (overrides config)")
+	cmd.Flags().StringVar(&f.model, "model", "", "model passed to the harness (overrides config)")
+	cmd.Flags().StringVar(&f.harnessName, "harness", "", "agent harness: claude-code or kiro (overrides config; switching harness resets binary and model to its defaults)")
+	cmd.Flags().BoolVar(&f.yes, "yes", false, "proceed without confirmation when the cost estimate exceeds cost.budget_usd")
+}
+
+// apply overrides cfg with the flags, validates it, and builds its harness.
+func (f *runFlags) apply(d Deps, cfg *config.Config) (harness.Harness, error) {
+	if f.dirty != "" {
+		cfg.Audit.DirtyPolicy = contract.DirtyPolicy(f.dirty)
+	}
+	if f.harnessName != "" && f.harnessName != cfg.Harness.Name {
+		// A configured binary and model belong to the configured
+		// harness; switching harness uses the new one's defaults.
+		cfg.Harness = config.HarnessConfig{Name: f.harnessName}
+	}
+	if f.model != "" {
+		cfg.Harness.Model = f.model
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return d.NewHarness(*cfg)
+}
+
+// printRunSummary prints where a finished run is and how it ended. extra
+// lines (already formatted) follow the revision.
+func printRunSummary(w io.Writer, res *audit.Result, extra []string) {
+	m := res.Manifest
+	fmt.Fprintf(w, "\nRun:     %s\nStatus:  %s\nRevision: %s\n", res.Run.ID, m.Status, m.Repository.SourceRevision)
+	for _, l := range extra {
+		fmt.Fprintln(w, l)
+	}
+	if paths, perr := report.Paths(res.Run); perr == nil {
+		fmt.Fprintf(w, "Reports: %s\n", filepath.Dir(paths[0]))
+	}
+	fmt.Fprintf(w, "Details: sift status --run %s\n", res.Run.ID)
+}
+
+// runExit maps a run's outcome to the process exit status. verb names the
+// command ("audit" or "verify"). A nil result means the run was refused or
+// interrupted before it was created.
+func runExit(ctx context.Context, verb string, res *audit.Result, err error) error {
+	if res == nil {
+		if err != nil && ctx.Err() != nil {
+			return &ExitCodeError{ExitInterrupted, fmt.Errorf("%s interrupted before a run was created: %w", verb, err)}
+		}
+		return err
+	}
+	m := res.Manifest
+	switch {
+	case m.Status == contract.RunInterrupted && err != nil:
+		return &ExitCodeError{ExitInterrupted, fmt.Errorf("%s interrupted: %w", verb, err)}
+	case m.Status == contract.RunInterrupted:
+		return &ExitCodeError{ExitInterrupted, fmt.Errorf("%s interrupted; results so far were saved", verb)}
+	case err != nil:
+		return err
+	case m.Status == contract.RunPartial && m.Verifies != nil && hasUnverified(res.Run):
+		return &ExitCodeError{ExitPartial, fmt.Errorf("verify finished with incomplete results (see status); list the unverified findings with `sift findings --run %s --outcome unverified`", res.Run.ID)}
+	case m.Status == contract.RunPartial:
+		return &ExitCodeError{ExitPartial, fmt.Errorf("%s finished with incomplete results (see status)", verb)}
+	case m.Status == contract.RunFailed && m.Verifies != nil:
+		return errors.New("verify failed (see status)")
+	case m.Status != contract.RunCompleted:
+		return fmt.Errorf("%s %s", verb, m.Status)
+	}
+	return nil
 }
 
 // spendGate is the confirmation step for a run whose estimated cost
@@ -322,7 +359,7 @@ func statusCmd(d Deps, load loader) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the status of an audit run (default: the latest)",
+		Short: "Show the status of a run (default: the latest)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, store, err := load()
@@ -339,10 +376,22 @@ func statusCmd(d Deps, load loader) *cobra.Command {
 			}
 			status, note := storage.EffectiveStatus(m)
 			execs := loadExecutions(run, m)
-			if asJSON {
-				return writeJSON(d.Stdout, map[string]any{"effective_status": status, "note": note, "manifest": m, "executions": execs})
+			// The link from an audit run to its verify runs is found by
+			// scanning them (ADR 0006); a verify run records its own.
+			var verifiedBy []string
+			if m.Verifies == nil {
+				if verifiedBy, err = store.VerifiersOf(run.ID); err != nil {
+					return err
+				}
 			}
-			printStatus(d.Stdout, run, m, status, note, execs)
+			if asJSON {
+				out := map[string]any{"effective_status": status, "note": note, "manifest": m, "executions": execs}
+				if m.Verifies == nil {
+					out["verified_by"] = append([]string{}, verifiedBy...)
+				}
+				return writeJSON(d.Stdout, out)
+			}
+			printStatus(d.Stdout, run, m, status, note, execs, verifiedBy)
 			return nil
 		},
 	}
@@ -352,15 +401,23 @@ func statusCmd(d Deps, load loader) *cobra.Command {
 }
 
 func findingsCmd(d Deps, load loader) *cobra.Command {
-	var runID, state string
+	var runID, state, outcome string
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "findings",
 		Short: "List findings with category, severity, confidence and validation state",
-		Args:  cobra.NoArgs,
+		Long: `Lists a run's findings. For a verify run the table adds each finding's
+OUTCOME (fixed, still_present, cannot_tell or unverified), and STATE is the
+finding's state at the audit. --state and --outcome combine: a finding is
+listed only if it matches both.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if state != "" && !contract.Valid(contract.ValidationState(state)) {
 				return fmt.Errorf("--state must be one of %v", contract.ValidationState("").Enum())
+			}
+			// Changed, not non-empty: --outcome "" must not list every finding.
+			if cmd.Flags().Changed("outcome") && !contract.Valid(contract.VerifyOutcome(outcome)) {
+				return fmt.Errorf("--outcome must be one of %v", contract.VerifyOutcome("").Enum())
 			}
 			_, store, err := load()
 			if err != nil {
@@ -374,9 +431,13 @@ func findingsCmd(d Deps, load loader) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			verify := data.Manifest.Verifies != nil
+			if outcome != "" && !verify {
+				return fmt.Errorf("--outcome applies only to verify runs; run %s is an audit run (see its verify runs with sift status --run %s)", run.ID, run.ID)
+			}
 			var items []report.Item
 			for _, it := range data.Items {
-				if state == "" || string(it.State) == state {
+				if (state == "" || string(it.State) == state) && (outcome == "" || string(itemOutcome(it)) == outcome) {
 					items = append(items, it)
 				}
 			}
@@ -394,15 +455,24 @@ func findingsCmd(d Deps, load loader) *cobra.Command {
 				return nil
 			}
 			tw := tabwriter.NewWriter(d.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\tTITLE")
+			if verify {
+				fmt.Fprintln(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\tOUTCOME\tTITLE")
+			} else {
+				fmt.Fprintln(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\tTITLE")
+			}
 			for _, it := range items {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", it.ID, it.Category, it.Severity, it.Confidence, it.State, it.Title)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t", it.ID, it.Category, it.Severity, it.Confidence, it.State)
+				if verify {
+					fmt.Fprintf(tw, "%s\t", itemOutcome(it))
+				}
+				fmt.Fprintf(tw, "%s\n", it.Title)
 			}
 			return tw.Flush()
 		},
 	}
 	cmd.Flags().StringVar(&runID, "run", "", "run ID (default: latest run)")
-	cmd.Flags().StringVar(&state, "state", "", "only show findings in this validation state")
+	cmd.Flags().StringVar(&state, "state", "", "only show findings in this validation state (for a verify run, the state at the audit)")
+	cmd.Flags().StringVar(&outcome, "outcome", "", "only show findings with this verify outcome (verify runs only)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 	return cmd
 }
@@ -587,7 +657,7 @@ func loadExecutions(run *storage.Run, m *contract.Manifest) []contract.Execution
 	return out
 }
 
-func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status contract.RunStatus, note string, execs []contract.ExecutionResult) {
+func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status contract.RunStatus, note string, execs []contract.ExecutionResult, verifiedBy []string) {
 	r := m.Repository
 	fmt.Fprintf(w, "Run:        %s\n", run.ID)
 	fmt.Fprintf(w, "Repository: %s\n", r.Path)
@@ -596,6 +666,9 @@ func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status con
 		rev += " (" + r.Branch + ")"
 	}
 	fmt.Fprintf(w, "Revision:   %s\n", rev)
+	if v := m.Verifies; v != nil {
+		fmt.Fprintf(w, "Verifies:   %s at %s, %d finding(s)\n", v.Run, v.SourceRevision, len(v.Findings))
+	}
 	if r.Dirty {
 		fmt.Fprintf(w, "Dirty tree: %d uncommitted path(s), policy %s\n", len(r.StatusPorcelain), r.DirtyPolicy)
 	}
@@ -651,17 +724,24 @@ func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status con
 	}
 	fmt.Fprintf(w, "Agent executions: %d, reported cost $%.2f, denied tool calls %d\n", len(execs), spent, denials)
 	if data, err := report.Load(run); err == nil && len(data.Items) > 0 {
-		counts := map[contract.ValidationState]int{}
-		for _, it := range data.Items {
-			counts[it.State]++
-		}
-		var parts []string
-		for _, s := range contract.ValidationState("").Enum() {
-			if n := counts[contract.ValidationState(s)]; n > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", n, s))
+		if m.Verifies != nil {
+			fmt.Fprintf(w, "Outcomes:   %s\n", outcomeSummary(data.Items))
+		} else {
+			counts := map[contract.ValidationState]int{}
+			for _, it := range data.Items {
+				counts[it.State]++
 			}
+			var parts []string
+			for _, s := range contract.ValidationState("").Enum() {
+				if n := counts[contract.ValidationState(s)]; n > 0 {
+					parts = append(parts, fmt.Sprintf("%d %s", n, s))
+				}
+			}
+			fmt.Fprintf(w, "Findings:   %s\n", strings.Join(parts, ", "))
 		}
-		fmt.Fprintf(w, "Findings:   %s\n", strings.Join(parts, ", "))
+	}
+	if len(verifiedBy) > 0 {
+		fmt.Fprintf(w, "Verified by: %s\n", strings.Join(verifiedBy, ", "))
 	}
 	if m.Integrity != nil {
 		fmt.Fprintf(w, "Integrity:  repository unchanged = %t\n", m.Integrity.RepositoryUnchanged)
@@ -675,6 +755,40 @@ func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status con
 	if paths, err := report.Paths(run); err == nil {
 		fmt.Fprintf(w, "\nReports:    %s\n", filepath.Dir(paths[0]))
 	}
+}
+
+// hasUnverified reports whether a verify run has an unverified finding. A
+// run that can't be loaded has none to list.
+func hasUnverified(run *storage.Run) bool {
+	data, err := report.Load(run)
+	return err == nil && slices.ContainsFunc(data.Items, func(it report.Item) bool {
+		return itemOutcome(it) == contract.OutcomeUnverified
+	})
+}
+
+// itemOutcome is a finding's outcome in a verify run; a finding with no
+// record was not checked.
+func itemOutcome(it report.Item) contract.VerifyOutcome {
+	if it.Verification == nil {
+		return contract.OutcomeUnverified
+	}
+	return it.Verification.Outcome
+}
+
+// outcomeSummary counts a verify run's outcomes, for example
+// "1 fixed, 1 still_present", in VerifyOutcome.Enum order.
+func outcomeSummary(items []report.Item) string {
+	counts := map[contract.VerifyOutcome]int{}
+	for _, it := range items {
+		counts[itemOutcome(it)]++
+	}
+	var parts []string
+	for _, o := range contract.VerifyOutcome("").Enum() {
+		if n := counts[contract.VerifyOutcome(o)]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, o))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // approvalLabel describes how a run's cost was approved, for people.

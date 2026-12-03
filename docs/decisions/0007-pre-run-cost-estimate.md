@@ -63,7 +63,7 @@ was right.
    integrations, which run non-interactively, relay that refusal to the
    user and rerun with `--yes` only if they agree. A library caller that
    leaves `Preflight` nil still gets an over-budget run recorded as
-   `unchecked`. Verify will use the same gate with `ForVerify`.
+   `unchecked`. Verify uses the same gate (`sift verify`) with `ForVerify`.
 
 4. **Calibration record.** The manifest gains an optional `cost` field: the
    estimate with its breakdown, the budget, how the run was approved
