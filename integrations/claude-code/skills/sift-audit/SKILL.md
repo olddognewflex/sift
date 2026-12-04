@@ -120,17 +120,24 @@ supported_risk findings of an audit run against the repository's current
 revision, in a new verify run linked to the audit. The audit run itself is
 only read.
 
-- Verify uses the same dirty-tree policy as audit, so apply step 2 first.
-  If the fixes are not committed yet, `--dirty include` checks them;
-  `head` ignores them and checks the last commit only, so it would report
-  them as still present. The repository defaults to the path the audit
-  recorded; run step 2 against that path, or pass the path if the
-  repository has moved.
+- Pick the audit. If the conversation identifies it (the `Run:` line of
+  an audit run earlier, or a run ID the user gave), pass it as
+  `--run <audit-id>`, even though the user did not type the flag. Without
+  `--run`, verify checks the latest audit run in the runs directory, which
+  may belong to another repository. If no audit is identified, say that
+  verify will use the latest audit and check that its `Verifies:` line
+  names the repository the user means.
+- Verify uses the same dirty-tree policy as audit, and checks the
+  repository the audit recorded. Run `sift status --json --run
+  <audit-id>` and apply step 2 to `manifest.repository.path`, or to the
+  path the user gives if the repository has moved (pass that path to
+  verify too). If the fixes are not committed yet, `--dirty include`
+  checks them; `head` checks the last commit only, without them.
 - Run `sift verify [path] [--run <audit-id>] [--finding ID]... [--dirty P]`
-  with `run_in_background: true`, as in step 3. With no `--run` it checks
-  the latest audit run; `--finding` (repeatable or comma-separated) narrows
-  it to specific findings. Pass only the flags the user asked for. It makes
-  live model calls.
+  with `run_in_background: true`, as in step 3. `--finding` (repeatable
+  or comma-separated) narrows it to specific findings. Apart from
+  `--run`, pass only the flags the user asked for. It makes live model
+  calls.
 - Exit status: 0 completed; 2 partial (some findings could not be
   verified: list them with `sift findings --run <verify-id> --outcome
   unverified`, or if none are, run `sift status --json --run
@@ -142,7 +149,8 @@ only read.
   need the user's permission; if it is denied, give the exact command
   instead of guessing. Each finding carries
   `verification.outcome`: `fixed`, `still_present`, `cannot_tell` or
-  `unverified`. Lead with the counts (for example, "2 fixed, 1 still
+  `unverified`. Report the outcomes the verify run gives; do not predict
+  them from the flags used. Lead with the counts (for example, "2 fixed, 1 still
   present"), then list each `still_present` and `cannot_tell` finding with
   its ID, title and location. Never report `unverified` or `cannot_tell` as
   fixed. The verify run's report is `verification.md` in the directory on
