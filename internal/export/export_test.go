@@ -23,7 +23,7 @@ func loggingTkt(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
-	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\necho jira\n"
+	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\necho markdown\n"
 	mustT(t, os.WriteFile(filepath.Join(dir, "tkt"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log

@@ -496,7 +496,9 @@ func exportCmd(d Deps, load loader) *cobra.Command {
 
 Empty (the default) chooses tkt when tkt is on PATH and configured for the
 audited repository (tkt cfg ticketing.provider succeeds there, which also
-finds a config in a parent directory or TKT_CONFIG), and markdown otherwise.
+finds a config in a parent directory or TKT_CONFIG) with a provider that
+supports tkt edit, which labelling needs (today only markdown), and
+markdown otherwise. target tkt fails on any other provider.
 
 <run>/export/index.json records every export. The fingerprint
 (sift-<12 hex digits>) stays the same across runs while the finding's

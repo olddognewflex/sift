@@ -365,7 +365,8 @@ export:
   #              audited repository and labelled sift and sift-<fingerprint>
   # Empty chooses automatically: tkt when tkt is on PATH and configured for
   # the audited repository (tkt cfg ticketing.provider succeeds there; tkt
-  # also finds a config in a parent directory or TKT_CONFIG), otherwise
+  # also finds a config in a parent directory or TKT_CONFIG) with a provider
+  # whose tkt edit can add labels (today only markdown), otherwise
   # markdown, with a note on stderr.
   target: ""
 `

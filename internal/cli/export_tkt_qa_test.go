@@ -255,7 +255,7 @@ func TestExportTktHonoursTktConfig(t *testing.T) {
 echo "$1 ${TKT_CONFIG-unset}" >> '` + log + `'
 [ -n "$TKT_CONFIG" ] && [ -f "$TKT_CONFIG" ] || { echo "tkt: no config" >&2; exit 2; }
 case "$1" in
-cfg) echo jira;;
+cfg) echo markdown;;
 create) echo '{"key": "ENV-1"}';;
 edit) echo '{}';;
 esac

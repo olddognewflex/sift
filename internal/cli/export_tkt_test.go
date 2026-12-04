@@ -37,7 +37,7 @@ D='%DIR%'
 { printf '%s\000' "$(pwd -P)"; for a in "$@"; do printf '%s\000' "$a"; done; printf '\036'; } >> "$D/log"
 case "$1" in
 cfg)
-  if [ -f ./.sdlc/config.toml ]; then echo jira; exit 0; fi
+  if [ -f ./.sdlc/config.toml ]; then cat "$D/provider" 2>/dev/null || echo markdown; exit 0; fi
   echo "tkt: no .sdlc/config.toml found" >&2; echo "searched upwards" >&2; exit 2;;
 create)
   n=$(( $(cat "$D/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/count"
@@ -313,7 +313,7 @@ func TestExportTktCreateFailureLeavesPending(t *testing.T) {
 	// as a multi-step create can.
 	f.set("fail-create", true, "")
 	code, out, errs := e.sift("export")
-	want := "create ticket for CORR-001: tkt create: exit status 3: tkt: provider exploded; a ticket may have been created: check tkt (summary \"Max skips the last element\"): if it was, run `sift export --run " + run.ID + " --record CORR-001=<KEY>`, otherwise `sift export --run " + run.ID + " --retry-pending`; exported 0 before failing"
+	want := "create ticket for CORR-001: tkt create: exit status 3: tkt: provider exploded; a ticket may have been created: check tkt (summary \"Max skips the last element\"): if it was, run `sift export --run " + run.ID + " --state confirmed --record CORR-001=<KEY>`, otherwise `sift export --run " + run.ID + " --state confirmed --retry-pending`; exported 0 before failing"
 	if code != ExitError || !strings.Contains(errs, want) {
 		t.Errorf("export: %d\n%s\n%s", code, out, errs)
 	}
@@ -325,8 +325,8 @@ func TestExportTktCreateFailureLeavesPending(t *testing.T) {
 		f.reset()
 		code, out, errs = e.sift(args...)
 		if code != ExitError || !regexp.MustCompile(`(?m)^pending +- +CORR-001`).MatchString(out) ||
-			!strings.Contains(errs, "sift: skipping CORR-001: an earlier create of its ticket failed and may have filed a ticket; check tkt for a ticket like \"Max skips the last element\" (the failed create may have used an earlier title): if it exists, run sift export --run "+run.ID+" --record CORR-001=<KEY>; if not, sift export --run "+run.ID+" --retry-pending\n") ||
-			!strings.Contains(errs, "skipped 1 finding(s) with a pending create (CORR-001): check tkt for their tickets, then run sift export --run "+run.ID+" with --record") || !strings.Contains(out, ", 1 skipped (pending).") {
+			!strings.Contains(errs, "sift: skipping CORR-001: an earlier create of its ticket failed and may have filed a ticket; check tkt for a ticket like \"Max skips the last element\" (the failed create may have used an earlier title): if it exists, run sift export --run "+run.ID+" --state confirmed --record CORR-001=<KEY>; if not, sift export --run "+run.ID+" --state confirmed --retry-pending\n") ||
+			!strings.Contains(errs, "skipped 1 finding(s) with a pending create (CORR-001): check tkt for their tickets, then run sift export --run "+run.ID+" --state confirmed with --record") || !strings.Contains(out, ", 1 skipped (pending).") {
 			t.Errorf("%v: %d\n%s\n%s", args, code, out, errs)
 		}
 		if got := f.verbs(); !slices.Equal(got, []string{"cfg"}) {
@@ -1106,5 +1106,103 @@ func TestExportTktRecordOwnKeyNoWarning(t *testing.T) {
 	code, out, errs := e.sift("export", "--run", run.ID, "--record", "CORR-001=FAKE-1")
 	if code != ExitOK || strings.Contains(errs, "warning") || tktEntries(t, run)["CORR-001"].Key != "FAKE-1" {
 		t.Errorf("export: %d\n%s\n%s", code, out, errs)
+	}
+}
+
+// tkt can create tickets for a provider whose adapter has no edit, but
+// never label them, so such a provider counts as unusable before anything
+// is created: auto exports to Markdown, and target tkt refuses.
+func TestExportTktProviderWithoutLabels(t *testing.T) {
+	requireWrites(t)
+	e := newTktCLI(t)
+	f := fakeTkt(t)
+	e.configureTkt()
+	f.set("provider", true, "jira\n")
+	run := e.audited()
+	reason := `tkt provider "jira" cannot add labels (tkt edit is not supported for it)`
+	e.setExportTarget("tkt")
+	before := dirTree(t, e.runs)
+	for _, args := range [][]string{{"export"}, {"export", "--dry-run"}} {
+		f.reset()
+		code, out, errs := e.sift(args...)
+		if code != ExitError || !strings.Contains(errs, "export.target is tkt, but "+reason+"; nothing was exported") {
+			t.Errorf("%v: %d\n%s\n%s", args, code, out, errs)
+		}
+		if got := f.verbs(); !slices.Equal(got, []string{"cfg"}) {
+			t.Errorf("%v: tkt calls = %v, want only cfg", args, got)
+		}
+	}
+	assertSameTree(t, before, dirTree(t, e.runs))
+	e.setExportTarget("")
+	f.reset()
+	code, out, errs := e.sift("export")
+	if code != ExitOK || !strings.Contains(errs, "sift: exporting to markdown: "+reason+" (set export.target to choose explicitly)") || !strings.Contains(out, "to markdown") {
+		t.Errorf("auto: %d\n%s\n%s", code, out, errs)
+	}
+	if got := f.verbs(); !slices.Equal(got, []string{"cfg"}) {
+		t.Errorf("auto: tkt calls = %v, want only cfg", got)
+	}
+	if _, err := os.Stat(run.Path("export/CORR-001.md")); err != nil {
+		t.Errorf("auto did not write Markdown: %v", err)
+	}
+}
+
+// Recovery commands repeat the export's --state, so running one as
+// printed resolves the failed finding and exports nothing else.
+func TestExportTktRecoveryKeepsStates(t *testing.T) {
+	requireWrites(t)
+	for _, mode := range []string{"record", "retry-pending"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newTktCLI(t)
+			f := fakeTkt(t)
+			e.configureTkt()
+			run := e.audited()
+			f.set("fail-create", true, "")
+			code, out, errs := e.sift("export", "--run", run.ID, "--state", "supported_risk")
+			prefix := "sift export --run " + run.ID + " --state supported_risk"
+			if code != ExitError || !strings.Contains(errs, "`"+prefix+" --record ARCH-001=<KEY>`") || !strings.Contains(errs, "`"+prefix+" --retry-pending`") {
+				t.Fatalf("failing export: %d\n%s\n%s", code, out, errs)
+			}
+			f.set("fail-create", false, "")
+			f.reset()
+			cmd := regexp.MustCompile("`(" + regexp.QuoteMeta(prefix) + " --" + mode + "[^`]*)`").FindStringSubmatch(errs)
+			if cmd == nil {
+				t.Fatalf("no --%s command in:\n%s", mode, errs)
+			}
+			code, out, errs = e.sift(strings.Fields(strings.ReplaceAll(cmd[1], "<KEY>", "FAKE-1"))[1:]...)
+			row := map[string]string{"record": `(?m)^recorded +FAKE-1 +ARCH-001`, "retry-pending": `(?m)^created +FAKE-2 +ARCH-001`}[mode]
+			if code != ExitOK || !regexp.MustCompile(row).MatchString(out) || strings.Contains(out, "CORR-001") {
+				t.Errorf("%s: %d\n%s\n%s", cmd[1], code, out, errs)
+			}
+			en := tktEntries(t, run)
+			if _, ok := en["CORR-001"]; ok || en["ARCH-001"].Pending || en["ARCH-001"].Key == "" {
+				t.Errorf("entries = %+v, want only ARCH-001, keyed", en)
+			}
+		})
+	}
+}
+
+// Finding IDs that differ only in letter case get a ticket each: only
+// Markdown names files after them.
+func TestExportTktCaseDistinctIDs(t *testing.T) {
+	requireWrites(t)
+	e := newTktCLI(t)
+	f := fakeTkt(t)
+	e.configureTkt()
+	run := e.audited()
+	editFindings(t, run, func(fs []contract.Finding) {
+		x := findingByID(t, fs, "CORR-002")
+		x.ID, x.State = "corr-001", contract.StateConfirmed
+	})
+	code, out, errs := e.sift("export", "--run", run.ID)
+	if code != ExitOK || !regexp.MustCompile(`(?m)^created +FAKE-1 +CORR-001`).MatchString(out) || !regexp.MustCompile(`(?m)^created +FAKE-2 +corr-001`).MatchString(out) {
+		t.Errorf("tkt: %d\n%s\n%s", code, out, errs)
+	}
+	if got := len(f.createCalls()); got != 2 {
+		t.Errorf("creates = %d, want 2", got)
+	}
+	e.setExportTarget("markdown")
+	if code, out, errs := e.sift("export", "--run", run.ID); code != ExitError || !strings.Contains(errs, "differ only in letter case") {
+		t.Errorf("markdown: %d\n%s\n%s", code, out, errs)
 	}
 }

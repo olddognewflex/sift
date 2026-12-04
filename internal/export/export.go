@@ -171,9 +171,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("--record and --retry-pending apply only to the tkt target, and this export goes to %s; nothing was exported", target)
 	}
 
-	// Check every file name before writing anything. Finding IDs are only
+	// Check every finding ID before writing anything. IDs are only
 	// required to be non-blank, so a crafted run could otherwise name a
-	// file outside the run directory.
+	// file outside the run directory. The tkt target names no files, but
+	// keeps the same allowlist: IDs also go into --record ID=KEY and into
+	// messages, and it keeps "=", "," and path characters out of them.
 	files := make([]string, len(items))
 	fps := make([]string, len(items))
 	byFP := map[string]string{}
@@ -181,19 +183,24 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if !safeID.MatchString(it.ID) {
 			return Result{}, fmt.Errorf("finding ID %q in run %s cannot be used as a file name (want letters, digits, - and _, starting with a letter or digit); nothing was exported", it.ID, run.ID)
 		}
-		// On case-insensitive filesystems (macOS, Windows) such IDs would
-		// share one file and overwrite each other. Compare with every
-		// finding in the run, whatever its state: an export with another
-		// --state would otherwise write the other one over this file.
-		for _, other := range data.Items {
-			if other.ID != it.ID && strings.EqualFold(other.ID, it.ID) {
-				a, b := min(other.ID, it.ID), max(other.ID, it.ID)
-				return Result{}, fmt.Errorf("finding IDs %q and %q in run %s differ only in letter case and would share a file; nothing was exported", a, b, run.ID)
+		// Only Markdown names files after finding IDs; the tkt index
+		// tells F1 and f1 apart.
+		if target == contract.ExportMarkdown {
+			// On case-insensitive filesystems (macOS, Windows) such IDs
+			// would share one file and overwrite each other. Compare with
+			// every finding in the run, whatever its state: an export with
+			// another --state would otherwise write the other one over
+			// this file.
+			for _, other := range data.Items {
+				if other.ID != it.ID && strings.EqualFold(other.ID, it.ID) {
+					a, b := min(other.ID, it.ID), max(other.ID, it.ID)
+					return Result{}, fmt.Errorf("finding IDs %q and %q in run %s differ only in letter case and would share a file; nothing was exported", a, b, run.ID)
+				}
 			}
-		}
-		files[i] = path.Join(storage.ExportDir, it.ID+".md")
-		if !contract.ValidRelPath(files[i]) {
-			return Result{}, fmt.Errorf("export path %q for finding %s is not a clean run-relative path; nothing was exported", files[i], it.ID)
+			files[i] = path.Join(storage.ExportDir, it.ID+".md")
+			if !contract.ValidRelPath(files[i]) {
+				return Result{}, fmt.Errorf("export path %q for finding %s is not a clean run-relative path; nothing was exported", files[i], it.ID)
+			}
 		}
 		fps[i] = Fingerprint(it.Finding)
 		if other, ok := byFP[fps[i]]; ok {

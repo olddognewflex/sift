@@ -117,6 +117,7 @@ func TestExportRefusesUnsafeFindingID(t *testing.T) {
 
 func TestExportRefusesCaseCollidingIDs(t *testing.T) {
 	e := newCLI(t)
+	e.setExportTarget("markdown") // only Markdown names files after IDs
 	run := e.audited()
 	editFindings(t, run, func(fs []contract.Finding) {
 		f := findingByID(t, fs, "CORR-002")

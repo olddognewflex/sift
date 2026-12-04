@@ -30,7 +30,7 @@ func tktRun(t *testing.T, create string) (*storage.Run, string) {
 	mustT(t, run.WriteJSON(storage.ManifestFile, m))
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
-	script := "#!/bin/sh\necho \"$1\" >> '" + log + "'\ncase \"$1\" in\ncfg) echo jira;;\ncreate) " + create + ";;\nedit) echo '{}';;\nesac\n"
+	script := "#!/bin/sh\necho \"$1\" >> '" + log + "'\ncase \"$1\" in\ncfg) echo markdown;;\ncreate) " + create + ";;\nedit) echo '{}';;\nesac\n"
 	mustT(t, os.WriteFile(filepath.Join(dir, "tkt"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return run, log
@@ -118,7 +118,7 @@ func TestCreateCancelledRestoreFails(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(exportDir, 0o755) })
 	_, err := Run(ctx, tktOpts(run))
 	if !errors.Is(err, context.Canceled) || err == context.Canceled ||
-		!strings.Contains(err.Error(), "tkt create never ran for it, so `sift export --run "+run.ID+" --retry-pending` is safe") {
+		!strings.Contains(err.Error(), "tkt create never ran for it, so `sift export --run "+run.ID+" --state confirmed --retry-pending` is safe") {
 		t.Fatalf("err = %v", err)
 	}
 	if got := calls(t, log); got != "cfg" {
@@ -138,7 +138,7 @@ func TestCreateUnrecordedNamesKey(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(exportDir, 0o755) })
 	_, err := Run(context.Background(), tktOpts(run))
 	if err == nil || !strings.Contains(err.Error(), "tkt created ticket K-1 for CORR-001, but it could not be recorded") ||
-		!strings.Contains(err.Error(), "run `sift export --run "+run.ID+" --record CORR-001=K-1`") {
+		!strings.Contains(err.Error(), "run `sift export --run "+run.ID+" --state confirmed --record CORR-001=K-1`") {
 		t.Fatalf("err = %v", err)
 	}
 	if e, ok := tktEntryOf(t, run, "CORR-001"); !ok || !e.Pending {

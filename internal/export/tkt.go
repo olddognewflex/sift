@@ -73,12 +73,34 @@ func probeTkt(ctx context.Context, repo string) string {
 	if _, err := exec.LookPath("tkt"); err != nil {
 		return "tkt is not on PATH"
 	}
-	if _, stderr, err := runTkt(ctx, nil, repo, "cfg", "ticketing.provider"); err != nil {
+	stdout, stderr, err := runTkt(ctx, nil, repo, "cfg", "ticketing.provider")
+	if err != nil {
 		line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
 		return fmt.Sprintf("tkt is not configured for %s: %s", repo, cmp.Or(line, err.Error()))
 	}
+	if p := strings.TrimSpace(string(stdout)); !labelProviders[p] {
+		return fmt.Sprintf("tkt provider %q cannot add labels (tkt edit is not supported for it)", p)
+	}
 	return ""
 }
+
+// again is the sift export command that exports the same findings again;
+// recovery hints add --record or --retry-pending to it. Finding IDs belong
+// to one run, and --record refuses findings outside the selection.
+func (j *job) again() string {
+	states := make([]string, len(j.opts.States))
+	for i, st := range j.opts.States {
+		states[i] = string(st)
+	}
+	return fmt.Sprintf("sift export --run %s --state %s", j.run.ID, strings.Join(states, ","))
+}
+
+// labelProviders are the tkt providers whose adapter implements tkt edit,
+// which Sift needs to add labels; tkt has no command to ask. The others
+// inherit the base adapter's edit, which fails (tkt adapters/base.py), so a
+// create would succeed and its labels never could. Add a provider here when
+// tkt implements edit for it.
+var labelProviders = map[string]bool{"markdown": true}
 
 // runTkt runs tkt in dir and returns its stdout and stderr. With log nil
 // (the read-only probe) cancelling ctx kills it. Otherwise (create, edit)
@@ -284,7 +306,7 @@ func (j *job) tkt(ctx context.Context, repo string) (Result, error) {
 			if !own {
 				what = fmt.Sprintf("a create for its fingerprint %s in run %s", fp, blockedBy)
 			}
-			fmt.Fprintf(j.log, "sift: skipping %s: %s failed and may have filed a ticket; check tkt for a ticket like %q (the failed create may have used an earlier title): if it exists, run sift export --run %s --record %s=<KEY>; if not, sift export --run %s --retry-pending\n", it.ID, what, summaries[i], j.run.ID, it.ID, j.run.ID)
+			fmt.Fprintf(j.log, "sift: skipping %s: %s failed and may have filed a ticket; check tkt for a ticket like %q (the failed create may have used an earlier title): if it exists, run %s --record %s=<KEY>; if not, %s --retry-pending\n", it.ID, what, summaries[i], j.again(), it.ID, j.again())
 			pending = append(pending, it.ID)
 			item.Action = ActionPending
 			j.res.Items = append(j.res.Items, item)
@@ -344,7 +366,7 @@ func (j *job) tkt(ctx context.Context, repo string) (Result, error) {
 		j.res.Items = append(j.res.Items, item)
 	}
 	if len(pending) > 0 {
-		return j.res, fmt.Errorf("skipped %d finding(s) with a pending create (%s): check tkt for their tickets, then run sift export --run %s with --record ID=KEY for each that exists, or --retry-pending to create them", len(pending), strings.Join(pending, ", "), j.run.ID)
+		return j.res, fmt.Errorf("skipped %d finding(s) with a pending create (%s): check tkt for their tickets, then run %s with --record ID=KEY for each that exists, or --retry-pending to create them", len(pending), strings.Join(pending, ", "), j.again())
 	}
 	return j.res, nil
 }
@@ -362,7 +384,7 @@ func (j *job) create(ctx context.Context, repo string, it report.Item, summary, 
 			j.index.Entries = slices.DeleteFunc(j.index.Entries, func(x contract.ExportEntry) bool { return x.FindingID == it.ID && x.Target == contract.ExportTkt })
 		}
 		if serr := j.save(); serr != nil {
-			return errors.Join(err, fmt.Errorf("could not clear %s's pending mark: %w; tkt create never ran for it, so `sift export --run %s --retry-pending` is safe", it.ID, serr, j.run.ID))
+			return errors.Join(err, fmt.Errorf("could not clear %s's pending mark: %w; tkt create never ran for it, so `%s --retry-pending` is safe", it.ID, serr, j.again()))
 		}
 		return err
 	}
@@ -382,11 +404,11 @@ func (j *job) create(ctx context.Context, repo string, it report.Item, summary, 
 	case errors.Is(err, errNotStarted):
 		return "", restore(fmt.Errorf("create ticket for %s: %w; no ticket was created", it.ID, err))
 	case err != nil:
-		return "", fmt.Errorf("create ticket for %s: %w; a ticket may have been created: check tkt (summary %q): if it was, run `sift export --run %s --record %s=<KEY>`, otherwise `sift export --run %s --retry-pending`", it.ID, err, summary, j.run.ID, it.ID, j.run.ID)
+		return "", fmt.Errorf("create ticket for %s: %w; a ticket may have been created: check tkt (summary %q): if it was, run `%s --record %s=<KEY>`, otherwise `%s --retry-pending`", it.ID, err, summary, j.again(), it.ID, j.again())
 	}
 	e.Key = key
 	if err := j.record(e); err != nil {
-		return "", fmt.Errorf("tkt created ticket %s for %s, but it could not be recorded: %w; %s stays pending: once the index can be saved, run `sift export --run %s --record %s=%s`", key, it.ID, err, it.ID, j.run.ID, it.ID, key)
+		return "", fmt.Errorf("tkt created ticket %s for %s, but it could not be recorded: %w; %s stays pending: once the index can be saved, run `%s --record %s=%s`", key, it.ID, err, it.ID, j.again(), it.ID, key)
 	}
 	return key, nil
 }
