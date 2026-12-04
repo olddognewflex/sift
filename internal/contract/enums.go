@@ -234,9 +234,12 @@ const (
 	// ExportMarkdown writes one Markdown issue document per finding into
 	// the run's export directory.
 	ExportMarkdown ExportTarget = "markdown"
+	// ExportTkt creates one ticket per finding with the tkt CLI, in the
+	// tracker tkt is configured for in the audited repository.
+	ExportTkt ExportTarget = "tkt"
 )
 
-func (ExportTarget) Enum() []string { return []string{"markdown"} }
+func (ExportTarget) Enum() []string { return []string{"markdown", "tkt"} }
 
 // CostApproval records why a run was allowed to spend: the outcome of
 // checking the high cost estimate against the whole-run budget.

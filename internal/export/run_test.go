@@ -102,7 +102,7 @@ func testRoot(run *storage.Run) string {
 func fixtureRun(t *testing.T) *storage.Run { return newRun(t, fixtureFindings(), nil, nil) }
 
 func opts(run *storage.Run, now time.Time, states ...contract.ValidationState) Options {
-	return Options{Run: run, States: states, Now: at(now)}
+	return Options{Run: run, Target: contract.ExportMarkdown, States: states, Now: at(now)}
 }
 
 func readIndexT(t *testing.T, run *storage.Run) contract.ExportIndex {

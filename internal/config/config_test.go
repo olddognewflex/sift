@@ -83,7 +83,7 @@ cost:
 }
 
 func TestTemplateDocumentsExportTarget(t *testing.T) {
-	for _, want := range []string{"\nexport:\n", "  target: \"\"\n", "#   markdown - "} {
+	for _, want := range []string{"\nexport:\n", "  target: \"\"\n", "#   markdown - ", "#   tkt      - "} {
 		if !strings.Contains(Template, want) {
 			t.Errorf("template must document export.target: missing %q", want)
 		}
@@ -91,14 +91,14 @@ func TestTemplateDocumentsExportTarget(t *testing.T) {
 }
 
 func TestParseExportTarget(t *testing.T) {
-	for _, target := range []contract.ExportTarget{"", contract.ExportMarkdown} {
+	for _, target := range []contract.ExportTarget{"", contract.ExportMarkdown, contract.ExportTkt} {
 		cfg, err := Parse([]byte("export: {target: \"" + string(target) + "\"}\n"))
 		if err != nil || cfg.Export.Target != target {
 			t.Errorf("target %q: got %q, %v", target, cfg.Export.Target, err)
 		}
 	}
 	_, err := Parse([]byte("export: {target: jira}\n"))
-	if err == nil || !strings.Contains(err.Error(), `export.target: "jira" is not one of [markdown] (empty chooses automatically)`) {
+	if err == nil || !strings.Contains(err.Error(), `export.target: "jira" is not one of [markdown tkt] (empty chooses automatically)`) {
 		t.Errorf("invalid target error = %v", err)
 	}
 }

@@ -184,7 +184,7 @@ func TestExportInterruptedReportsWrittenRows(t *testing.T) {
 	if !strings.Contains(stdout, wantSummary) {
 		t.Errorf("stdout missing %q:\n%s", wantSummary, stdout)
 	}
-	wantErr := "sift: export interrupted; documents written so far are recorded in " + run.Path(storage.ExportIndexFile) + ": context canceled"
+	wantErr := "sift: export interrupted; exports so far are recorded in " + run.Path(storage.ExportIndexFile) + ": context canceled"
 	if !strings.Contains(stderr, wantErr) {
 		t.Errorf("stderr missing %q:\n%s", wantErr, stderr)
 	}

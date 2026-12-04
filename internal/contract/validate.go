@@ -503,6 +503,19 @@ func (r ReportMeta) Validate() error {
 // finding's label in exported issues.
 var fingerprintPattern = regexp.MustCompile(`^sift-[0-9a-f]{12}$`)
 
+// tktKeyPattern matches ticket keys such as SIFT-25, 12 or owner/repo#12.
+// A key is passed to tkt as an argument, so it cannot start with -.
+var tktKeyPattern = regexp.MustCompile(`^[A-Za-z0-9#][A-Za-z0-9_.#/-]{0,199}$`)
+
+// ValidTktKey reports whether k can be recorded and used as a tkt key.
+func ValidTktKey(k string) bool { return tktKeyPattern.MatchString(k) }
+
+var runIDPattern = regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{6}$`)
+
+// ValidRunID reports whether id has the form of a run ID, such as
+// 20261027T153012Z-a1b2c3.
+func ValidRunID(id string) bool { return runIDPattern.MatchString(id) }
+
 func (x ExportIndex) Validate() error {
 	var p problems
 	x.Header.validate(&p, KindExportIndex)
@@ -524,8 +537,27 @@ func (x ExportIndex) Validate() error {
 			p.add(f+".fingerprint", "%q does not match %s", e.Fingerprint, fingerprintPattern)
 		}
 		checkEnum(&p, f+".target", e.Target)
-		if e.Target == ExportMarkdown && !ValidRelPath(e.File) {
-			p.add(f+".file", "%q is not a clean run-relative path", e.File)
+		switch e.Target {
+		case ExportMarkdown:
+			if !ValidRelPath(e.File) {
+				p.add(f+".file", "%q is not a clean run-relative path", e.File)
+			}
+			if e.Key != "" || e.Labeled || e.SourceRun != "" || e.Pending {
+				p.add(f, "key, labeled, source_run and pending are recorded only for the tkt target")
+			}
+		case ExportTkt:
+			if e.File != "" {
+				p.add(f+".file", "recorded only for the markdown target")
+			}
+			switch {
+			case e.Pending && (e.Key != "" || e.Labeled || e.SourceRun != ""):
+				p.add(f, "a pending entry has no key, labels or source_run")
+			case !e.Pending && !ValidTktKey(e.Key):
+				p.add(f+".key", "%q is not a ticket key (want %s)", e.Key, tktKeyPattern)
+			}
+			if e.SourceRun != "" && (!ValidRunID(e.SourceRun) || e.SourceRun == x.RunID) {
+				p.add(f+".source_run", "%q must be the ID of another run", e.SourceRun)
+			}
 		}
 		if e.ExportedAt.IsZero() {
 			p.add(f+".exported_at", "required")

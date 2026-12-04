@@ -3,6 +3,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -412,7 +413,8 @@ finding's state at the audit. --state and --outcome combine: a finding is
 listed only if it matches both.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if state != "" && !contract.Valid(contract.ValidationState(state)) {
+			// Changed, not non-empty: --state "" must not list every finding.
+			if cmd.Flags().Changed("state") && !contract.Valid(contract.ValidationState(state)) {
 				return fmt.Errorf("--state must be one of %v", contract.ValidationState("").Enum())
 			}
 			// Changed, not non-empty: --outcome "" must not list every finding.
@@ -480,21 +482,47 @@ listed only if it matches both.`,
 func exportCmd(d Deps, load loader) *cobra.Command {
 	var runID string
 	var states []string
-	var dryRun bool
+	var dryRun, retryPending bool
+	var records []string
 	cmd := &cobra.Command{
 		Use:   "export",
-		Short: "Write a run's findings as issue documents (default: confirmed findings of the latest audit)",
-		Long: `Writes one Markdown issue document per finding to <run>/export/<finding-id>.md,
-with front matter that tkt apply accepts (tkt apply --new --file <doc>), and
-records each document in <run>/export/index.json. Each document is labelled
-with the finding's fingerprint (sift-<12 hex digits>), which stays the same
-across runs while the finding's category, title words and file paths do.
+		Short: "Export a run's findings as tickets or issue documents (default: confirmed findings of the latest audit)",
+		Long: `Exports one issue per finding, to the target export.target in sift.yaml names:
 
-Exporting again rewrites only documents that changed and never duplicates
-index entries. --state names the full set of validation states to export;
-rejected and candidate findings cannot be exported.`,
+  tkt       creates a ticket with the tkt CLI, run in the audited repository,
+            then labels it sift and sift-<fingerprint>
+  markdown  writes <run>/export/<finding-id>.md, with front matter that
+            tkt apply accepts (tkt apply --new --file <doc>)
+
+Empty (the default) chooses tkt when tkt is on PATH and configured for the
+audited repository (tkt cfg ticketing.provider succeeds there, which also
+finds a config in a parent directory or TKT_CONFIG), and markdown otherwise.
+
+<run>/export/index.json records every export. The fingerprint
+(sift-<12 hex digits>) stays the same across runs while the finding's
+category, title words and file paths do. Exporting again rewrites only
+documents that changed, does not create a second ticket for a finding
+(except in the cases the README lists), and reuses a ticket an earlier
+audit of the same repository path created for the same fingerprint;
+tickets are never updated after creation.
+
+If tkt create fails, tkt may still have filed the ticket, so the finding
+is recorded as pending. Until that is resolved, exports skip every finding
+with its fingerprint that has no known ticket, in any run of the
+repository, and exit 1. Check tkt: if the ticket exists, record it with
+--record <finding-id>=<key> (repeatable; finding IDs belong to one run,
+so pass --run with it); if not, --retry-pending creates it, recording it
+in the run being exported.
+--state names the full set of validation states to export; rejected and
+candidate findings cannot be exported.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// An empty --run (say, an unset "$AUDIT_ID") would fall back to
+			// the latest audit in the store, which may belong to another
+			// repository; only omitting the flag selects the latest.
+			if cmd.Flags().Changed("run") && strings.TrimSpace(runID) == "" {
+				return errors.New("--run needs a run ID; omit it to export the latest audit run")
+			}
 			want := make([]contract.ValidationState, 0, len(states))
 			for _, s := range states {
 				st := contract.ValidationState(strings.TrimSpace(s))
@@ -505,11 +533,16 @@ rejected and candidate findings cannot be exported.`,
 			if err := export.CheckStates(want); err != nil {
 				return fmt.Errorf("--state: %w", err)
 			}
-			cfg, store, err := load()
-			if err != nil {
-				return err
+			record := map[string]string{}
+			for _, r := range records {
+				id, key, ok := strings.Cut(r, "=")
+				id, key = strings.TrimSpace(id), strings.TrimSpace(key)
+				if !ok || id == "" || key == "" || (record[id] != "" && record[id] != key) {
+					return fmt.Errorf("--record needs <finding-id>=<ticket-key>, once per finding; got %q", r)
+				}
+				record[id] = key
 			}
-			target, err := export.ResolveTarget(cfg.Export.Target)
+			cfg, store, err := load()
 			if err != nil {
 				return err
 			}
@@ -535,59 +568,90 @@ rejected and candidate findings cannot be exported.`,
 				fmt.Fprintf(d.Stdout, "Note: run %s is %s; findings may be incomplete.\n\n", run.ID, m.Status)
 			}
 			res, err := export.Run(cmd.Context(), export.Options{
-				Run: run, Target: target, States: want, DryRun: dryRun, Now: d.Now, Log: d.Stderr,
+				Run: run, Target: cfg.Export.Target, States: want, DryRun: dryRun, RetryPending: retryPending, Record: record, Now: d.Now, Log: d.Stderr,
 			})
-			// An interrupted export still reports what it wrote before
-			// stopping; its index records those documents.
+			// An interrupted export still reports what it did before
+			// stopping; its index records those documents and tickets.
 			interrupted := errors.Is(err, context.Canceled)
 			// export.Run returns the cancellation alone only when saving
 			// the index did not fail (a failed save is joined to it), and
 			// then every reported item is in the index. With no items,
 			// there is nothing it could claim to record.
 			indexSaved := err == context.Canceled && len(res.Items) > 0 && run.Exists(storage.ExportIndexFile)
-			if err != nil && !interrupted {
+			// A failed export still reports what it did before failing.
+			if err != nil && !interrupted && len(res.Items) == 0 {
 				return err
 			}
 			if len(res.Items) == 0 {
-				if interrupted {
+				if interrupted && err == context.Canceled {
 					// Interrupted before the first document (for example
 					// while waiting for another export's lock): nothing
 					// was written and no index was saved.
 					return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted before anything was written: %w", err)}
+				}
+				if interrupted { // a save failed too, so the index may have changed
+					return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted: %w", err)}
 				}
 				fmt.Fprintf(d.Stdout, "No %s findings to export.\n", orList(want))
 				return nil
 			}
 			tw := tabwriter.NewWriter(d.Stdout, 0, 4, 2, ' ', 0)
 			counts := map[export.Action]int{}
+			tkt := res.Target == contract.ExportTkt
 			for _, it := range res.Items {
 				counts[it.Action]++
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Action, run.Path(it.File), it.FindingID, it.Fingerprint, it.Title)
+				where := run.Path(it.File)
+				if tkt {
+					where = cmp.Or(it.Key, "-")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", it.Action, where, it.FindingID, it.Fingerprint, it.Title)
 			}
 			if err := tw.Flush(); err != nil {
 				return err
 			}
 			dir := run.Path(res.Dir)
-			if dryRun {
+			switch {
+			case tkt && dryRun:
+				fmt.Fprintf(d.Stdout, "Dry run: would export %d finding(s) to tkt (%s): %d would be created, %d would be reused, %d would be labeled, %d unchanged%s. Nothing was exported.\n",
+					len(res.Items)-counts[export.ActionPending], m.Repository.Path, counts[export.ActionWouldCreate], counts[export.ActionWouldReuse], counts[export.ActionWouldLabel], counts[export.ActionUnchanged], tktExtras(counts, export.ActionWouldRecord, "would be recorded"))
+			case tkt:
+				fmt.Fprintf(d.Stdout, "Exported %d finding(s) to tkt (%s): %d created, %d reused, %d labeled, %d unchanged%s.\n",
+					len(res.Items)-counts[export.ActionPending], m.Repository.Path, counts[export.ActionCreated], counts[export.ActionReused], counts[export.ActionLabeled], counts[export.ActionUnchanged], tktExtras(counts, export.ActionRecorded, "recorded"))
+			case dryRun:
 				fmt.Fprintf(d.Stdout, "Dry run: would export %d finding(s) to %s (%s): %d would be written, %d unchanged. Nothing was written.\n",
 					len(res.Items), res.Target, dir, counts[export.ActionWouldWrite], counts[export.ActionUnchanged])
-			} else {
+			default:
 				fmt.Fprintf(d.Stdout, "Exported %d finding(s) to %s (%s): %d written, %d unchanged.\n",
 					len(res.Items), res.Target, dir, counts[export.ActionWrote], counts[export.ActionUnchanged])
 			}
 			switch {
 			case interrupted && !dryRun && indexSaved:
-				return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted; documents written so far are recorded in %s: %w", run.Path(storage.ExportIndexFile), err)}
+				return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted; exports so far are recorded in %s: %w", run.Path(storage.ExportIndexFile), err)}
 			case interrupted:
 				return &ExitCodeError{ExitInterrupted, fmt.Errorf("export interrupted: %w", err)}
 			}
-			return nil
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&runID, "run", "", "audit run ID (default: latest audit run)")
 	cmd.Flags().StringSliceVar(&states, "state", []string{string(contract.StateConfirmed)}, "validation states to export, comma-separated (e.g. confirmed,supported_risk)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be written without writing anything")
+	cmd.Flags().BoolVar(&retryPending, "retry-pending", false, "create tickets for findings a failed tkt create left pending (check tkt first: it may have filed them)")
+	cmd.Flags().StringSliceVar(&records, "record", nil, "record an existing ticket for a finding, as <finding-id>=<ticket-key> (repeatable, or comma-separated)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be exported without writing files or calling tkt create or edit")
 	return cmd
+}
+
+// tktExtras counts recorded keys and findings skipped for a pending
+// create, when there are any.
+func tktExtras(counts map[export.Action]int, recorded export.Action, word string) string {
+	s := ""
+	if n := counts[recorded]; n > 0 {
+		s += fmt.Sprintf(", %d %s", n, word)
+	}
+	if n := counts[export.ActionPending]; n > 0 {
+		s += fmt.Sprintf(", %d skipped (pending)", n)
+	}
+	return s
 }
 
 // orList joins states for a sentence: "confirmed", "confirmed or

@@ -1,11 +1,12 @@
-// Package export turns a run's findings into issue documents.
+// Package export turns a run's findings into issues.
 //
-// The only target so far is markdown: one document per finding in the
-// run's export directory, in the format `tkt apply` reads (front matter,
-// then a # title, then the body). Every export is recorded in
-// export/index.json, one entry per finding and target, so exporting again
-// replaces entries instead of adding duplicates, and a finding whose
-// document has not changed is left untouched.
+// The markdown target writes one document per finding in the run's export
+// directory, in the format `tkt apply` reads (front matter, then a # title,
+// then the body). The tkt target creates one ticket per finding with the
+// tkt CLI (tkt.go). Every export is recorded in export/index.json, one
+// entry per finding and target, so exporting again replaces entries
+// instead of adding duplicates, and a finding whose document or ticket
+// is already in place is left untouched.
 package export
 
 import (
@@ -15,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -34,10 +36,26 @@ type Action string
 const (
 	// ActionWrote: the document was new or differed, and was written.
 	ActionWrote Action = "wrote"
-	// ActionUnchanged: the document already held exactly these bytes.
+	// ActionUnchanged: the document already held exactly these bytes, or
+	// the ticket was already recorded and labelled.
 	ActionUnchanged Action = "unchanged"
 	// ActionWouldWrite: a dry run found the document new or different.
 	ActionWouldWrite Action = "would write"
+
+	// tkt target (tkt.go), and what a dry run would do.
+	ActionCreated     Action = "created"
+	ActionReused      Action = "reused"
+	ActionLabeled     Action = "labeled"
+	ActionWouldCreate Action = "would create"
+	ActionWouldReuse  Action = "would reuse"
+	ActionWouldLabel  Action = "would label"
+	// ActionPending: an earlier create of a ticket for the finding's
+	// fingerprint failed and may have filed one, so it was skipped (see
+	// Options.Record and Options.RetryPending).
+	ActionPending Action = "pending"
+	// ActionRecorded: the ticket key given in Options.Record was recorded.
+	ActionRecorded    Action = "recorded"
+	ActionWouldRecord Action = "would record"
 )
 
 // Options configures one export.
@@ -49,6 +67,12 @@ type Options struct {
 	States []contract.ValidationState
 	// DryRun reports what would be written and writes nothing.
 	DryRun bool
+	// RetryPending creates tickets for findings that a failed create left
+	// pending (tkt target); without it they are skipped.
+	RetryPending bool
+	// Record maps finding IDs to the keys of tickets that already exist
+	// for them, such as one a failed create filed (tkt target).
+	Record map[string]string
 	Now    func() time.Time
 	// Log receives notes, such as a document that is being overwritten.
 	// Nil discards them.
@@ -61,27 +85,20 @@ type Item struct {
 	Fingerprint string
 	Title       string
 	State       contract.ValidationState
-	// File is the document's run-relative path.
-	File   string
+	// File is the document's run-relative path (markdown target).
+	File string
+	// Key is the finding's ticket (tkt target); empty for would create.
+	Key    string
 	Action Action
 }
 
 // Result describes an export.
 type Result struct {
 	Target contract.ExportTarget
-	// Dir is the run-relative directory documents are written to.
+	// Dir is the run-relative directory documents are written to
+	// (markdown target).
 	Dir   string
 	Items []Item
-}
-
-// ResolveTarget returns the concrete target for a configured one. Empty
-// chooses automatically, which is currently always markdown.
-func ResolveTarget(t contract.ExportTarget) (contract.ExportTarget, error) {
-	switch t {
-	case "", contract.ExportMarkdown:
-		return contract.ExportMarkdown, nil
-	}
-	return "", fmt.Errorf("export target %q is not one of %v (empty chooses automatically)", t, t.Enum())
 }
 
 // CheckStates validates the states to export. Rejected findings were
@@ -105,10 +122,6 @@ func CheckStates(states []contract.ValidationState) error {
 
 // Run exports the findings of an audit run that are in one of opts.States.
 func Run(ctx context.Context, opts Options) (Result, error) {
-	target, err := ResolveTarget(opts.Target)
-	if err != nil {
-		return Result{}, err
-	}
 	if err := CheckStates(opts.States); err != nil {
 		return Result{}, err
 	}
@@ -134,7 +147,29 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			items = append(items, it)
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(opts.Record)) {
+		if !contract.ValidTktKey(opts.Record[id]) {
+			return Result{}, fmt.Errorf("--record %s=%s: %q is not a ticket key", id, opts.Record[id], opts.Record[id])
+		}
+		if !slices.ContainsFunc(items, func(it report.Item) bool { return it.ID == id }) {
+			return Result{}, fmt.Errorf("--record %s=%s: finding %s is not among the findings of run %s being exported (see --state)", id, opts.Record[id], id, run.ID)
+		}
+	}
+	if len(items) == 0 {
+		return Result{Target: opts.Target}, nil
+	}
 	slices.SortFunc(items, func(a, b report.Item) int { return cmp.Compare(a.ID, b.ID) })
+	repo := data.Manifest.Repository.Path
+	target, note, err := ResolveTarget(ctx, opts.Target, repo)
+	if err != nil {
+		return Result{}, err
+	}
+	if note != "" {
+		fmt.Fprintln(log, note)
+	}
+	if (len(opts.Record) > 0 || opts.RetryPending) && target != contract.ExportTkt {
+		return Result{}, fmt.Errorf("--record and --retry-pending apply only to the tkt target, and this export goes to %s; nothing was exported", target)
+	}
 
 	// Check every file name before writing anything. Finding IDs are only
 	// required to be non-blank, so a crafted run could otherwise name a
@@ -193,25 +228,66 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	j := &job{opts: opts, run: run, root: root, index: index, items: items, fps: fps, now: now, log: log, res: Result{Target: target}}
+	if target == contract.ExportTkt {
+		return j.tkt(ctx, repo)
+	}
+	j.res.Dir = storage.ExportDir
+	return j.markdown(ctx, files)
+}
+
+// job is one export in progress, once the run is locked and its index
+// read.
+type job struct {
+	opts  Options
+	run   *storage.Run
+	root  *os.Root
+	index *contract.ExportIndex
+	items []report.Item
+	fps   []string
+	now   func() time.Time
+	log   io.Writer
+	res   Result
+}
+
+// save writes the index, sorted, in place of the old one.
+func (j *job) save() error {
+	slices.SortFunc(j.index.Entries, func(a, b contract.ExportEntry) int {
+		return cmp.Or(cmp.Compare(a.FindingID, b.FindingID), cmp.Compare(a.Target, b.Target))
+	})
+	data, err := storage.EncodeJSON(storage.ExportIndexFile, j.index)
+	if err == nil {
+		err = storage.WriteAtomicIn(j.root, storage.ExportIndexFile, data)
+	}
+	if err != nil {
+		return fmt.Errorf("write %s: %w", storage.ExportIndexFile, err)
+	}
+	return nil
+}
+
+// markdown writes one document per finding and saves the index once, at
+// the end.
+func (j *job) markdown(ctx context.Context, files []string) (Result, error) {
+	opts, run, root, index, res, now, log := j.opts, j.run, j.root, j.index, j.res, j.now, j.log
+	target := contract.ExportMarkdown
 	// A file the index records for another finding (for example one whose
 	// ID differs only in letter case) must not be overwritten.
-	for i, it := range items {
+	for i, it := range j.items {
 		for _, e := range index.Entries {
 			if e.FindingID != it.ID && e.File != "" && strings.EqualFold(e.File, files[i]) {
 				return Result{}, fmt.Errorf("finding %q would be written to %s, which %s records for finding %q; nothing was exported", it.ID, files[i], storage.ExportIndexFile, e.FindingID)
 			}
 		}
 	}
-	res := Result{Target: target, Dir: storage.ExportDir}
 	changed := false
 	// On interrupt or a failed read or write, stop, but still record the
 	// documents written so far.
 	var stopped error
-	for i, it := range items {
+	for i, it := range j.items {
 		if stopped = ctx.Err(); stopped != nil {
 			break
 		}
-		fp, rel := fps[i], files[i]
+		fp, rel := j.fps[i], files[i]
 		doc := []byte(Document(it, run.ID, fp))
 		old, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -253,15 +329,8 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		res.Items = append(res.Items, Item{FindingID: it.ID, Fingerprint: fp, Title: it.Title, State: it.State, File: rel, Action: action})
 	}
 	if changed {
-		slices.SortFunc(index.Entries, func(a, b contract.ExportEntry) int {
-			return cmp.Or(cmp.Compare(a.FindingID, b.FindingID), cmp.Compare(a.Target, b.Target))
-		})
-		data, err := storage.EncodeJSON(storage.ExportIndexFile, index)
-		if err == nil {
-			err = storage.WriteAtomicIn(root, storage.ExportIndexFile, data)
-		}
-		if err != nil {
-			return res, errors.Join(stopped, fmt.Errorf("write %s: %w", storage.ExportIndexFile, err))
+		if err := j.save(); err != nil {
+			return res, errors.Join(stopped, err)
 		}
 	}
 	return res, stopped
