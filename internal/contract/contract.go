@@ -485,7 +485,11 @@ type ExportEntry struct {
 	Fingerprint string       `json:"fingerprint" desc:"Stable identity of the finding across runs: sift- and 12 hex digits."`
 	Target      ExportTarget `json:"target"`
 	File        string       `json:"file,omitempty" desc:"Markdown target: run-relative path of the issue document."`
-	ExportedAt  time.Time    `json:"exported_at" desc:"When the exported document last changed."`
+	Key         string       `json:"key,omitempty" desc:"tkt target: key of the finding's ticket, such as SIFT-25."`
+	Labeled     bool         `json:"labeled,omitempty" desc:"tkt target: the ticket carries the sift and fingerprint labels."`
+	SourceRun   string       `json:"source_run,omitempty" desc:"tkt target: the earlier run whose ticket this export reused instead of creating one."`
+	Pending     bool         `json:"pending,omitempty" desc:"tkt target: a create was started but its ticket key was never recorded; a ticket may exist."`
+	ExportedAt  time.Time    `json:"exported_at" desc:"When the exported document last changed, or the ticket was created or reused."`
 }
 
 // ExportIndex is the persisted record of a run's exports

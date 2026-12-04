@@ -625,6 +625,74 @@ func TestExportIndexValidation(t *testing.T) {
 	}
 }
 
+func validTktIndex() ExportIndex {
+	return ExportIndex{Header: NewHeader(KindExportIndex, "run"), Entries: []ExportEntry{
+		{FindingID: "CORR-001", Fingerprint: "sift-0123456789ab", Target: ExportTkt, Key: "SIFT-25", Labeled: true, ExportedAt: time.Unix(1, 0).UTC()},
+		{FindingID: "CORR-002", Fingerprint: "sift-ba9876543210", Target: ExportTkt, Key: "owner/repo#12", SourceRun: "20200101T000000Z-aaaaaa", ExportedAt: time.Unix(2, 0).UTC()},
+		{FindingID: "CORR-003", Fingerprint: "sift-ba9876543211", Target: ExportTkt, Key: "12", ExportedAt: time.Unix(3, 0).UTC()},
+		{FindingID: "CORR-004", Fingerprint: "sift-ba9876543212", Target: ExportTkt, Pending: true, ExportedAt: time.Unix(4, 0).UTC()},
+	}}
+}
+
+func TestTktExportEntries(t *testing.T) {
+	x := validTktIndex()
+	data, err := json.Marshal(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back ExportIndex
+	if err := Decode(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(back.Entries, x.Entries) {
+		t.Fatalf("round trip lost data: %+v", back.Entries)
+	}
+	if strings.Contains(string(data), `"file"`) || strings.Count(string(data), `"labeled"`) != 1 || strings.Count(string(data), `"source_run"`) != 1 || strings.Count(string(data), `"pending"`) != 1 {
+		t.Errorf("empty tkt fields should be omitted: %s", data)
+	}
+	invalid := map[string]func(*ExportIndex){
+		"tkt without key":       func(x *ExportIndex) { x.Entries[0].Key = "" },
+		"key with leading dash": func(x *ExportIndex) { x.Entries[0].Key = "-SIFT-25" },
+		"key with space":        func(x *ExportIndex) { x.Entries[0].Key = "SIFT 25" },
+		"key with newline":      func(x *ExportIndex) { x.Entries[0].Key = "SIFT-25\n" },
+		"key too long":          func(x *ExportIndex) { x.Entries[0].Key = strings.Repeat("A", 201) },
+		"tkt with file":         func(x *ExportIndex) { x.Entries[0].File = "export/CORR-001.md" },
+		"source_run is run_id":  func(x *ExportIndex) { x.Entries[1].SourceRun = "run" },
+		"blank source_run":      func(x *ExportIndex) { x.Entries[1].SourceRun = " " },
+		"source_run not a run":  func(x *ExportIndex) { x.Entries[1].SourceRun = "earlier" },
+		"pending with key":      func(x *ExportIndex) { x.Entries[3].Key = "SIFT-26" },
+		"pending labeled":       func(x *ExportIndex) { x.Entries[3].Labeled = true },
+		"pending source_run":    func(x *ExportIndex) { x.Entries[3].SourceRun = "20200101T000000Z-aaaaaa" },
+		"markdown pending": func(x *ExportIndex) {
+			x.Entries[3].Target, x.Entries[3].File = ExportMarkdown, "export/CORR-004.md"
+		},
+		"markdown with key": func(x *ExportIndex) {
+			x.Entries[0].Target, x.Entries[0].File, x.Entries[0].Labeled = ExportMarkdown, "export/CORR-001.md", false
+		},
+		"markdown labeled": func(x *ExportIndex) {
+			x.Entries[0].Target, x.Entries[0].File, x.Entries[0].Key = ExportMarkdown, "export/CORR-001.md", ""
+		},
+		"markdown with source_run": func(x *ExportIndex) {
+			x.Entries[1].Target, x.Entries[1].File, x.Entries[1].Key = ExportMarkdown, "export/CORR-002.md", ""
+		},
+	}
+	for name, mutate := range invalid {
+		t.Run(name, func(t *testing.T) {
+			x := validTktIndex()
+			mutate(&x)
+			if err := x.Validate(); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+	// A finding may have one entry per target.
+	both := validTktIndex()
+	both.Entries = append(both.Entries, validExportIndex().Entries[0])
+	if err := both.Validate(); err != nil {
+		t.Errorf("markdown and tkt entries for one finding: %v", err)
+	}
+}
+
 func TestExportIndexEntriesRequired(t *testing.T) {
 	head := `{"kind":"export_index","schema_version":1,"run_id":"run"`
 	for name, doc := range map[string]string{

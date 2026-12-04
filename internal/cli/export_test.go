@@ -373,7 +373,7 @@ func TestExportConfigTarget(t *testing.T) {
 	}
 	e.setExportTarget("jira")
 	code, _, errs := e.sift("export")
-	if code != ExitError || !strings.Contains(errs, `export.target: "jira" is not one of [markdown]`) {
+	if code != ExitError || !strings.Contains(errs, `export.target: "jira" is not one of [markdown tkt]`) {
 		t.Errorf("target jira: %d %s", code, errs)
 	}
 }

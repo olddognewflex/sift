@@ -7,7 +7,7 @@
         "additionalProperties": false,
         "properties": {
           "exported_at": {
-            "description": "When the exported document last changed.",
+            "description": "When the exported document last changed, or the ticket was created or reused.",
             "format": "date-time",
             "type": "string"
           },
@@ -22,9 +22,26 @@
             "description": "Stable identity of the finding across runs: sift- and 12 hex digits.",
             "type": "string"
           },
+          "key": {
+            "description": "tkt target: key of the finding's ticket, such as SIFT-25.",
+            "type": "string"
+          },
+          "labeled": {
+            "description": "tkt target: the ticket carries the sift and fingerprint labels.",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "tkt target: a create was started but its ticket key was never recorded; a ticket may exist.",
+            "type": "boolean"
+          },
+          "source_run": {
+            "description": "tkt target: the earlier run whose ticket this export reused instead of creating one.",
+            "type": "string"
+          },
           "target": {
             "enum": [
-              "markdown"
+              "markdown",
+              "tkt"
             ],
             "type": "string"
           }

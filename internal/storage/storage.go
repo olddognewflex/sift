@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"time"
 
@@ -48,8 +47,6 @@ const (
 // ErrNoRuns is returned by Latest when the runs directory has no runs.
 var ErrNoRuns = errors.New("no audit runs found")
 
-var runIDPattern = regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{6}$`)
-
 // Store is a runs root directory.
 type Store struct{ Root string }
 
@@ -70,7 +67,7 @@ func NewRunID(now time.Time) (string, error) {
 
 // Create makes a new run directory. It fails if the run already exists.
 func (s Store) Create(id string) (*Run, error) {
-	if !runIDPattern.MatchString(id) {
+	if !contract.ValidRunID(id) {
 		return nil, fmt.Errorf("invalid run id %q", id)
 	}
 	if err := os.MkdirAll(s.Root, 0o755); err != nil {
@@ -85,7 +82,7 @@ func (s Store) Create(id string) (*Run, error) {
 
 // Open returns an existing run.
 func (s Store) Open(id string) (*Run, error) {
-	if !runIDPattern.MatchString(id) {
+	if !contract.ValidRunID(id) {
 		return nil, fmt.Errorf("invalid run id %q", id)
 	}
 	dir := filepath.Join(s.Root, id)
@@ -106,7 +103,7 @@ func (s Store) List() ([]string, error) {
 	}
 	var ids []string
 	for _, e := range entries {
-		if e.IsDir() && runIDPattern.MatchString(e.Name()) {
+		if e.IsDir() && contract.ValidRunID(e.Name()) {
 			if _, err := os.Stat(filepath.Join(s.Root, e.Name(), ManifestFile)); err == nil {
 				ids = append(ids, e.Name())
 			}

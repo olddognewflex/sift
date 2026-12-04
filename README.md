@@ -222,7 +222,7 @@ sift verify [<path>] [--run ID] [--finding ID]...
 sift status [--run ID] [--json] # shows run state, tasks, cost, warnings, verify links
 sift findings [--state confirmed] [--outcome fixed] [--json]
 sift report [--regenerate]      # prints report paths, or rebuilds them from artifacts
-sift export [--run ID] [--state confirmed,supported_risk] [--dry-run]
+sift export [--run ID] [--state confirmed,supported_risk] [--dry-run] [--retry-pending] [--record ID=KEY]
 ```
 
 `sift audit` and `sift verify` exit with 0 when the run completed, 2 when results are partial, 130 when interrupted, and 1 when the run failed or was refused. A verify run where no finding could be verified (every finding `unverified`) is failed and exits 1.
@@ -230,10 +230,31 @@ Before any agent runs, either command prints a cost estimate on stderr. If the h
 Runs are stored in `~/.sift/runs/<run-id>/`, which is never inside the audited repository.
 Each run directory holds the manifest, the read-only source snapshot, every agent prompt and its raw output, the validated artifacts, and the reports.
 
-`sift export` turns findings into issue documents, by default the confirmed findings of the latest audit run (never a verify run). `--state` names the full set of validation states to export; rejected and candidate findings are never exported.
-It writes one Markdown document per finding to `<run>/export/<finding-id>.md`, with front matter (`type`, `priority`, `labels`) that `tkt apply --new --file <doc>` accepts.
-Each document is labelled with the finding's fingerprint, `sift-<12 hex digits>`, computed from its category, title words, and file paths but not line numbers, so the same finding keeps its label across re-audits.
-`<run>/export/index.json` records every export, one entry per finding and target; exporting again rewrites only documents that changed and never duplicates entries. `--dry-run` writes nothing. Exports of one run are serialized with a file lock (flock), so on platforms without it, such as Windows, only `--dry-run` is supported. `export.target` in `sift.yaml` selects the target; Markdown is the only one so far.
+`sift export` turns findings into issues, by default the confirmed findings of the latest audit run (never a verify run). `--state` names the full set of validation states to export; rejected and candidate findings are never exported. `--dry-run` shows what would happen and writes nothing: it never creates or edits a ticket.
+Each issue is labelled with the finding's fingerprint, `sift-<12 hex digits>`, computed from its category, title words, and file paths but not line numbers, so the same finding keeps its label across re-audits.
+`<run>/export/index.json` records every export, one entry per finding and target, and exporting again never duplicates entries. Exports of one run are serialized with a file lock (flock), so on platforms without it, such as Windows, only `--dry-run` is supported.
+
+`export.target` in `sift.yaml` selects the target:
+
+- **`markdown`** writes one document per finding to `<run>/export/<finding-id>.md`, with front matter (`type`, `priority`, `labels`) that `tkt apply --new --file <doc>` accepts. Exporting again rewrites only documents that changed. It never runs tkt.
+- **`tkt`** creates one ticket per finding with the `tkt` CLI, always run in the audited repository: `tkt create` (confirmed findings are a Bug, others a Story; severity critical to info maps to priority Highest to Lowest), then `tkt edit --add-label=sift --add-label=sift-<fingerprint>`. The index records each ticket's key and is saved after every ticket action; if labelling fails, the ticket is recorded and the next export adds the labels without creating another. Tickets are never updated after they are created. If tkt is missing or not configured for the repository, the export fails and nothing is exported. So does a finding whose title or issue body cannot be passed to tkt (over 100 KiB, or containing a NUL byte): it blocks the whole export. `--state` can only leave out the finding's whole validation state, so the other findings in that state stay unexported until the finding's content is fixed.
+- **empty** (the default) chooses automatically: `tkt` when tkt is on `PATH` and `tkt cfg ticketing.provider` succeeds in the audited repository and names a provider whose `tkt edit` can add labels, otherwise `markdown`, with a note on stderr. Today only tkt's `markdown` provider implements `tkt edit`; with jira, github, linear or openkanban a create would succeed and its labels never could, so Sift treats them as unusable, and `export.target: tkt` fails before creating anything. **This files real tickets wherever tkt finds a config**, and tkt also looks in parent directories and `$TKT_CONFIG`, so a repository inside a directory with a `.sdlc/config.toml` exports to that board. Set `export.target: markdown` to keep exports local.
+
+Findings in one run that share a fingerprint share one ticket. Before creating a ticket, `sift export` also looks for one an earlier audit of the same repository created for the same fingerprint, and reuses it (the index records the run that created it as `source_run`). tkt cannot search tickets by label, so this check reads the other runs' export indexes, and has limits:
+
+- It only sees runs in the same runs directory, for exactly the same recorded repository path. Deleting a run forgets its tickets.
+- Two exports of different runs at the same time can both create a ticket for one finding.
+- A closed ticket still counts: the finding is not filed again. So does a ticket moved or deleted in the tracker: Sift only knows the key it recorded.
+- A finding whose title words, category, or file paths changed has a new fingerprint and gets a new ticket.
+- Pointing tkt at another board (a different config or `TKT_CONFIG`) is not detected: tickets recorded for the old board are reused.
+- Deleting or losing a run's own `export/index.json` forgets its tickets, unless another run of the same repository recorded them: exporting that run again files its findings again.
+
+tkt create can fail after it has filed the ticket (it takes several steps with the tracker), so before each create Sift records the finding as *pending*, and replaces that with the ticket's key once tkt prints it. If the create fails, times out (after 10 minutes), prints no usable key, or Sift is stopped while it runs (a second Ctrl-C, or a kill), the finding stays pending. A pending create blocks its fingerprint: until it is resolved, exports of this run or of any other run of the repository (as for reuse, in the same runs directory) skip every finding with that fingerprint that has no known ticket, name it and the run on stderr, and exit 1; a `--dry-run` exits 1 too. To resolve it, look in tkt for a ticket with the summary the message gives:
+
+- If the ticket exists, run `sift export --run <run-id> --record <finding-id>=<key>` (repeatable, or comma-separated; finding IDs belong to one run, so the messages always name it). Sift records the key, as if it had created the ticket, and labels it, and other findings with the same fingerprint reuse it if this run has no ticket for that fingerprint yet (otherwise they keep the existing ticket, and Sift warns). It warns, but goes ahead, if the key is already recorded for another fingerprint or the fingerprint already has another ticket.
+- If not, run `sift export --run <run-id> --retry-pending`, which creates tickets for this run's pending and blocked findings. The new ticket is recorded in the run being exported; a pending entry in another run stays pending until that run is exported with `--record` or `--retry-pending`, but no longer blocks findings once a ticket for its fingerprint is known.
+
+A first Ctrl-C lets a create in progress finish and records it, then stops; Sift says it is waiting. If saving the index fails right after a create, the error names the new ticket and the `--record` command that records it. tkt runs without a terminal (stdin is `/dev/null` and it has its own process group), so a tkt adapter that stops to ask a question waits until the 10-minute timeout, and the finding stays pending.
 
 `sift verify` re-checks the confirmed and supported_risk findings of an audit run (the latest by default) against the repository's current revision, in a new run linked to the audit ([ADR 0006](docs/decisions/0006-verify-runs.md)). Each finding gets an outcome: `fixed`, `still_present`, `cannot_tell`, or `unverified`. The repository defaults to the path the audit recorded; pass a path if it has moved (it must contain the audited commit). `sift status` shows the link from both runs, and `sift findings --outcome` filters a verify run's findings by outcome.
 

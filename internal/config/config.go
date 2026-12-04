@@ -97,8 +97,9 @@ type CostRates struct {
 
 // ExportConfig controls `sift export`.
 type ExportConfig struct {
-	// Target is where findings are exported. Empty chooses automatically,
-	// which is currently always markdown.
+	// Target is where findings are exported. Empty chooses automatically:
+	// tkt when tkt is configured for the audited repository, else markdown
+	// (export.ResolveTarget).
 	Target contract.ExportTarget `yaml:"target" json:"target"`
 }
 
@@ -360,6 +361,12 @@ export:
   # Where sift export sends findings. Supported:
   #   markdown - one issue document per finding in <run>/export/, with
   #              front matter that tkt apply accepts
-  # Empty chooses automatically (currently always markdown).
+  #   tkt      - one ticket per finding, created with the tkt CLI in the
+  #              audited repository and labelled sift and sift-<fingerprint>
+  # Empty chooses automatically: tkt when tkt is on PATH and configured for
+  # the audited repository (tkt cfg ticketing.provider succeeds there; tkt
+  # also finds a config in a parent directory or TKT_CONFIG) with a provider
+  # whose tkt edit can add labels (today only markdown), otherwise
+  # markdown, with a note on stderr.
   target: ""
 `
