@@ -196,7 +196,7 @@ func summaryOf(title string) string {
 func (j *job) tkt(ctx context.Context, repo string) (Result, error) {
 	summaries, bodies := make([]string, len(j.items)), make([]string, len(j.items))
 	for i, it := range j.items {
-		summaries[i], bodies[i] = summaryOf(it.Title), report.IssueBody(it, report.IssueInfo{RunID: j.run.ID, Fingerprint: j.fps[i]})
+		summaries[i], bodies[i] = summaryOf(it.Title), report.IssueBody(it, j.links.info(it, j.run.ID, j.fps[i]))
 		if summaries[i] == "" {
 			return j.res, fmt.Errorf("finding %s's title has no printable text for a ticket summary; nothing was exported (to export the others, leave out its %s state with --state)", it.ID, it.State)
 		}

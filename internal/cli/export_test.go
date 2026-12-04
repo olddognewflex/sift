@@ -11,6 +11,7 @@ import (
 	"github.com/olddognewflex/sift/internal/contract"
 	"github.com/olddognewflex/sift/internal/export"
 	"github.com/olddognewflex/sift/internal/storage"
+	"github.com/olddognewflex/sift/internal/testutil"
 )
 
 // audited runs the fixture audit and returns its run: CORR-001 confirmed,
@@ -393,5 +394,65 @@ func TestExportRejectsForeignIndex(t *testing.T) {
 	}
 	if code, _, errs := e.sift(exportArgs()...); code != ExitError || !strings.Contains(errs, storage.ExportIndexFile) {
 		t.Errorf("invalid index: %d %s", code, errs)
+	}
+}
+
+// With origin on GitHub, exported locations link to the audited commit,
+// without the remote's credentials; without a remote they stay plain.
+func TestExportLinksToRemote(t *testing.T) {
+	requireWrites(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	e := newTktCLI(t)
+	e.setExportTarget("markdown")
+	run := e.audited()
+	commit := strings.TrimSpace(testutil.Git(t, e.repo, "rev-parse", "HEAD"))
+	link := "](https://github.com/o/r/blob/" + commit + "/stats.go#L"
+	var outs []string
+	sift := func(args ...string) (int, string) {
+		t.Helper()
+		code, out, errs := e.sift(args...)
+		outs = append(outs, out, errs)
+		return code, out
+	}
+	if code, out := sift("export", "--run", run.ID); code != ExitOK || !regexp.MustCompile(`(?m)^wrote +.*CORR-001`).MatchString(out) {
+		t.Fatalf("export without a remote: %d\n%s", code, out)
+	}
+	doc := run.Path("export/CORR-001.md")
+	if strings.Contains(readFile(t, doc), "](http") {
+		t.Errorf("no remote, yet the document links:\n%s", readFile(t, doc))
+	}
+	testutil.Git(t, e.repo, "remote", "add", "origin", "https://x:s3cret@github.com/o/r.git")
+	for i, want := range []string{"wrote", "unchanged"} {
+		if code, out := sift("export", "--run", run.ID); code != ExitOK || !regexp.MustCompile(`(?m)^`+want+` +.*CORR-001`).MatchString(out) {
+			t.Errorf("export %d with a remote: %d, want %s\n%s", i+1, code, want, out)
+		}
+	}
+	if got := readFile(t, doc); !strings.Contains(got, link) || strings.Contains(got, "s3cret") {
+		t.Errorf("document:\n%s", got)
+	}
+	f := fakeTkt(t)
+	e.configureTkt()
+	e.setExportTarget("tkt")
+	if code, out := sift("export", "--run", run.ID); code != ExitOK {
+		t.Fatalf("tkt export: %d\n%s", code, out)
+	}
+	calls := f.createCalls()
+	if len(calls) != 1 {
+		t.Fatalf("creates = %q", calls)
+	}
+	body := ""
+	for _, a := range calls[0] {
+		if b, ok := strings.CutPrefix(a, "--body="); ok {
+			body = b
+		}
+	}
+	if !strings.Contains(body, link) || strings.Contains(strings.Join(calls[0], " "), "s3cret") {
+		t.Errorf("tkt create body:\n%s", body)
+	}
+	for _, o := range outs {
+		if strings.Contains(o, "s3cret") {
+			t.Errorf("output leaks the remote's credentials:\n%s", o)
+		}
 	}
 }

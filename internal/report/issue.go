@@ -15,6 +15,21 @@ type IssueInfo struct {
 	RunID string
 	// Fingerprint is the finding's identity across runs (export.Fingerprint).
 	Fingerprint string
+	// LocationURL links a location to its code. Nil, or "" for a location,
+	// leaves the location a plain code span. The URL must be escaped for a
+	// Markdown link destination.
+	LocationURL func(contract.Location) string
+}
+
+// location renders l as a code span, linked when info has a URL for it.
+func (info IssueInfo) location(l contract.Location) string {
+	s := rawCodeSpan(loc(l))
+	if info.LocationURL != nil {
+		if u := info.LocationURL(l); u != "" {
+			return "[" + s + "](" + u + ")"
+		}
+	}
+	return s
 }
 
 // issueLabels name one finding's state, where stateLabels name a group.
@@ -44,7 +59,7 @@ func IssueBody(it Item, info IssueInfo) string {
 	if len(it.Locations) > 0 {
 		fmt.Fprintf(&b, "## Locations\n\nLine numbers refer to the audited revision `%s`.\n\n", it.SourceRevision)
 		for i, l := range it.Locations {
-			fmt.Fprintf(&b, "- %s", rawCodeSpan(loc(l)))
+			fmt.Fprintf(&b, "- %s", info.location(l))
 			if i < len(it.LocationChecks) && it.LocationChecks[i].Status.Contradicts() {
 				c := it.LocationChecks[i]
 				fmt.Fprintf(&b, " (location check %s: %s)", c.Status, oneLine(c.Detail, 300))
@@ -59,7 +74,7 @@ func IssueBody(it Item, info IssueInfo) string {
 	section(&b, "How to verify", it.VerificationCriteria)
 
 	b.WriteString("<details><summary>Evidence and validation</summary>\n\n")
-	writeIssueEvidence(&b, it)
+	writeIssueEvidence(&b, it, info)
 	para(&b, "Validation", it.StateReason)
 	if len(it.EvidenceChecks) > 0 {
 		para(&b, "Evidence checks", checkSummary(it.EvidenceChecks))
@@ -87,7 +102,7 @@ func IssueBody(it Item, info IssueInfo) string {
 
 // writeIssueEvidence lists each evidence item with its mechanical check,
 // as writeDetails does, with fences that the excerpt cannot close.
-func writeIssueEvidence(b *strings.Builder, it Item) {
+func writeIssueEvidence(b *strings.Builder, it Item, info IssueInfo) {
 	for i, e := range it.Evidence {
 		status := contract.CheckStatus("unchecked")
 		var check contract.EvidenceCheck
@@ -96,7 +111,7 @@ func writeIssueEvidence(b *strings.Builder, it Item) {
 			status = check.Status
 		}
 		if e.Kind == contract.EvidenceSource {
-			fmt.Fprintf(b, "%d. %s (%s): %s\n", i+1, rawCodeSpan(loc(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine})), status, strings.TrimSpace(e.Description))
+			fmt.Fprintf(b, "%d. %s (%s): %s\n", i+1, info.location(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), status, strings.TrimSpace(e.Description))
 			if status == contract.CheckRelocated {
 				fmt.Fprintf(b, "   (%s)\n", check.Detail)
 			}

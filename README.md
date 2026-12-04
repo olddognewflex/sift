@@ -234,6 +234,9 @@ Each run directory holds the manifest, the read-only source snapshot, every agen
 Each issue is labelled with the finding's fingerprint, `sift-<12 hex digits>`, computed from its category, title words, and file paths but not line numbers, so the same finding keeps its label across re-audits.
 `<run>/export/index.json` records every export, one entry per finding and target, and exporting again never duplicates entries. Exports of one run are serialized with a file lock (flock), so on platforms without it, such as Windows, only `--dry-run` is supported.
 
+Locations and source evidence in each issue link to the audited commit on the repository's `origin` remote, with GitHub-style line anchors (`stats.go#L5-L9`), for `https://`, `ssh://` and scp-style (`git@host:owner/repo.git`) remotes. Sift drops any credentials in the remote URL and never prints the URL. There are no links when the audit included uncommitted changes (`--dirty=include`), when there is no `origin`, or for hosts whose file URLs work differently (Bitbucket, Azure DevOps); a commit that was never pushed gives links that do not resolve.
+Links reflect `origin` when you export, not when you audited: adding or changing it makes the next export rewrite that run's Markdown documents once, but tickets already created are never updated.
+
 `export.target` in `sift.yaml` selects the target:
 
 - **`markdown`** writes one document per finding to `<run>/export/<finding-id>.md`, with front matter (`type`, `priority`, `labels`) that `tkt apply --new --file <doc>` accepts. Exporting again rewrites only documents that changed. It never runs tkt.
