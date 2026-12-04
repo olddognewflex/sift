@@ -1,8 +1,8 @@
 ---
 name: sift-audit
-description: Run a Sift audit of a Git repository (architecture and correctness review with independently validated, evidence-backed findings) and summarize the results. Use when the user asks to audit, review, or "sift" a repository or the current project.
+description: Run a Sift audit of a Git repository (architecture and correctness review with independently validated, evidence-backed findings) and summarize the results, or re-check an earlier audit's findings after fixes with sift verify. Use when the user asks to audit, review, or "sift" a repository or the current project, or to check whether audit findings are fixed.
 argument-hint: "[path] [--harness claude-code|kiro] [--model MODEL] [--dirty refuse|head|include] [--yes]"
-allowed-tools: Bash(sift audit:*), Bash(sift findings:*), Bash(sift status:*), Bash(sift report:*), Bash(git status:*), Bash(git -C:*), Bash(command -v sift), Read
+allowed-tools: Bash(sift audit:*), Bash(sift verify:*), Bash(sift findings:*), Bash(sift status:*), Bash(sift report:*), Bash(git status:*), Bash(git -C:*), Bash(command -v sift), Read
 ---
 
 # Sift audit
@@ -15,9 +15,15 @@ faithfully, and summarize. Do not edit the audited code.
 Arguments: `$ARGUMENTS`
 
 Run every command below on its own: no `;`, `&&`, pipes or redirection.
-Only single `sift`, `git status` and `command -v sift` commands are
-pre-approved; a chained command needs the user's permission and fails in
-non-interactive sessions.
+Only single `sift audit|verify|findings|status|report`, `git status` and
+`command -v sift` commands are pre-approved; a chained command needs the
+user's permission and fails in non-interactive sessions. `sift export` is
+deliberately not pre-approved: it writes files and can file tickets, so it
+always asks first.
+
+If the user asks whether earlier findings are fixed, or to re-check an
+audit after committing fixes, skip to step 6 (`sift verify`) instead of
+running a new audit.
 
 ## 1. Check prerequisites
 
@@ -105,3 +111,31 @@ Do not restate rejected findings as problems, and do not add findings of
 your own; Sift's value is that every reported finding survived validation.
 Offer to fix specific confirmed findings, but only change code if the
 user asks.
+
+## 6. Re-check findings after fixes (`sift verify`)
+
+Use this when the user has committed fixes and wants to know whether an
+audit's findings are resolved. `sift verify` re-checks the confirmed and
+supported_risk findings of an audit run against the repository's current
+revision, in a new verify run linked to the audit. The audit run itself is
+only read.
+
+- The fixes must be committed, or the tree otherwise clean: verify uses
+  the same dirty-tree policy as audit, so apply step 2 first.
+- Run `sift verify [path] [--run <audit-id>] [--finding ID]... [--dirty P]`
+  with `run_in_background: true`, as in step 3. With no `--run` it checks
+  the latest audit run; `--finding` (repeatable or comma-separated) narrows
+  it to specific findings. Pass only the flags the user asked for. It makes
+  live model calls.
+- Exit status: 0 completed; 2 partial (some findings could not be
+  verified: list them with `sift findings --run <verify-id> --outcome
+  unverified`); 130 interrupted; 1 failed (no finding could be verified),
+  could not start, or refused. Refusals include a verify run given as
+  `--run`, a dirty tree, and an estimate over budget, which follows the
+  same `--yes` rule as step 4.
+- Run `sift findings --json --run <verify-id>`. Each finding carries
+  `verification.outcome`: `fixed`, `still_present`, `cannot_tell` or
+  `unverified`. Lead with the counts (for example, "2 fixed, 1 still
+  present"), then list each `still_present` and `cannot_tell` finding with
+  its ID, title and location. Never report `unverified` or `cannot_tell` as
+  fixed. `sift status --run <audit-id>` lists the verify runs of an audit.

@@ -239,10 +239,12 @@ Each document is labelled with the finding's fingerprint, `sift-<12 hex digits>`
 
 ## Using Sift from Claude Code or Kiro CLI
 
-`make install install-integrations` installs `sift` and two user-level integrations that run an audit and summarize the validated findings:
+`make install install-integrations` installs `sift` and two user-level integrations that run an audit and summarize the validated findings, and can re-check an audit's findings after you commit fixes (`sift verify`):
 
-- **Claude Code:** the `/sift-audit` skill (`~/.claude/skills/sift-audit`). In any repository, run `/sift-audit`, or e.g. `/sift-audit . --harness kiro --dirty include`. It runs the audit in the background and asks how to treat uncommitted changes. Reading the results after the background audit finishes may prompt for permission; to avoid that, allow `Bash(sift:*)` and `Read(~/.sift/runs/**)` in your Claude Code permissions.
-- **Kiro CLI:** the `sift-audit` agent (`~/.kiro/agents/sift-audit.json`). Start it with `kiro-cli chat --agent sift-audit` and ask it to audit the repository. Only `sift audit|findings|status|report` and read-only `git status` are pre-approved; anything else asks first.
+- **Claude Code:** the `/sift-audit` skill (`~/.claude/skills/sift-audit`). In any repository, run `/sift-audit`, or e.g. `/sift-audit . --harness kiro --dirty include`. It runs the audit in the background and asks how to treat uncommitted changes. After committing fixes, ask it whether the findings are fixed and it runs `sift verify` and reports each finding's outcome. Reading the results after the background audit finishes may prompt for permission; to avoid that, allow `Bash(sift:*)` and `Read(~/.sift/runs/**)` in your Claude Code permissions.
+- **Kiro CLI:** the `sift-audit` agent (`~/.kiro/agents/sift-audit.json`). Start it with `kiro-cli chat --agent sift-audit` and ask it to audit the repository, or to re-check the findings after fixes. Only `sift audit|verify|findings|status|report` and read-only `git status` are pre-approved; anything else asks first.
+
+`sift export` is deliberately not pre-approved in either integration, because it writes files and can file tickets.
 
 Either integration can use either harness: the chat you start it from and the harness Sift runs its own agents with are independent. Sources are in [integrations/](integrations/); re-run `make install-integrations` after updating Sift.
 
