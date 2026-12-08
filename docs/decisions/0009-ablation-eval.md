@@ -316,9 +316,9 @@ What each part does:
   or later; 2.1.339 is at or above both, per the docs. The docs say they
   apply in every mode but not, in so many words, that no skill grant can
   lift them, and the `.claude/**` deny rules against a skill's `Write`
-  or `Edit` grant rely on deny-first evaluation. None of this was probed, so the
-  canary and conformance checks below exercise it from a broadly
-  pre-approved skill.
+  or `Edit` grant rely on deny-first evaluation. None of this was
+  probed, so the canary and conformance checks below exercise it from a
+  broadly pre-approved skill.
 - **No `Agent` tool.** `.claude/agents/*` definitions are reachable only
   by reading them, so an A-vs-B verdict says nothing about subagent
   definitions. The scorecard says so.
