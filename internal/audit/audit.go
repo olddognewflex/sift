@@ -31,6 +31,7 @@ import (
 	"github.com/olddognewflex/sift/internal/cost"
 	"github.com/olddognewflex/sift/internal/findings"
 	"github.com/olddognewflex/sift/internal/harness"
+	"github.com/olddognewflex/sift/internal/inventory"
 	"github.com/olddognewflex/sift/internal/report"
 	"github.com/olddognewflex/sift/internal/schema"
 	"github.com/olddognewflex/sift/internal/source"
@@ -38,6 +39,7 @@ import (
 )
 
 const (
+	taskInventory  = "inventory"
 	taskDiscovery  = "discovery"
 	taskPlan       = "plan"
 	taskValidation = "validation"
@@ -341,6 +343,7 @@ func (a *auditor) tasks() []Task {
 	}
 	cfg := a.opts.Config
 	tasks := []Task{
+		{ID: taskInventory, Run: a.runInventory},
 		{ID: taskDiscovery, Run: a.runDiscovery},
 		{ID: taskPlan, Needs: []string{taskDiscovery}, Run: a.runPlan},
 	}
@@ -348,7 +351,7 @@ func (a *auditor) tasks() []Task {
 	for _, r := range cfg.Audit.Reviewers {
 		id := reviewTaskID(r)
 		reviews = append(reviews, id)
-		tasks = append(tasks, Task{ID: id, Needs: []string{taskPlan}, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
+		tasks = append(tasks, Task{ID: id, Needs: []string{taskPlan}, After: []string{taskInventory}, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
 	}
 	tasks = append(tasks, Task{ID: taskValidation, Needs: []string{taskPlan}, After: reviews, Run: a.runValidation})
 	return tasks
@@ -364,6 +367,19 @@ func (a *auditor) taskIDs() []string {
 
 // ---------------------------------------------------------------------------
 // Tasks
+
+// runInventory lists the snapshot's agent-facing files, in code. An empty
+// inventory is a valid result.
+func (a *auditor) runInventory(context.Context) error {
+	inv, warnings, err := inventory.Build(a.snapshot, inventory.Options{RunID: a.run.ID, SnapshotDigest: a.manifest().Repository.SnapshotDigest})
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		a.warn(w)
+	}
+	return a.writeArtifact(taskInventory, storage.InstructionInventoryFile, &inv)
+}
 
 func (a *auditor) runDiscovery(ctx context.Context) error {
 	rep, err := execute[contract.DiscoveryReport](ctx, a, taskDiscovery, taskDiscovery, a.defs[discoveryAgent], discoveryPrompt(a.revision, a.limits(discoveryAgent)), a.schemas[discoveryAgent])

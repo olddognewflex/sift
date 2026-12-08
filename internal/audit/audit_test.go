@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -92,6 +93,19 @@ func TestAuditCompletes(t *testing.T) {
 		if got[id] != s {
 			t.Errorf("%s = %s, want %s", id, got[id], s)
 		}
+	}
+
+	// The fixture has no instruction files: the inventory is empty, and
+	// still recorded.
+	var inv contract.InstructionInventory
+	if err := res.Run.ReadJSON(storage.InstructionInventoryFile, &inv); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Files) != 0 || inv.SnapshotDigest != m.Repository.SnapshotDigest {
+		t.Errorf("inventory = %+v", inv)
+	}
+	if task := m.Task("review-correctness"); !reflect.DeepEqual(task.DependsOn, []string{"plan", "inventory"}) {
+		t.Errorf("reviewers must run after the inventory: depends_on = %v", task.DependsOn)
 	}
 
 	// Candidates are preserved unmodified; final state lives in findings.json.
@@ -199,6 +213,32 @@ func TestReviewerFailureMakesRunPartial(t *testing.T) {
 	}
 }
 
+func TestAuditInventoriesInstructionFiles(t *testing.T) {
+	e := newEnv(t)
+	e.repo = testutil.GitRepo(t, map[string]string{
+		"go.mod": "module example.com/stats\n", "stats.go": testutil.StatsSource,
+		"CLAUDE.md": "# Rules\nRun go test.\n", "stats/CLAUDE.md": "nested\n",
+	})
+	res, err := e.run(t, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := res.Manifest.Task("inventory").Status; s != contract.TaskSucceeded {
+		t.Fatalf("inventory task = %s", s)
+	}
+	var inv contract.InstructionInventory
+	if err := res.Run.ReadJSON(storage.InstructionInventoryFile, &inv); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Files) != 2 || inv.Files[0].Path != "CLAUDE.md" || inv.Files[0].Kind != contract.InstructionRoot ||
+		inv.Files[1].Path != "stats/CLAUDE.md" || inv.Files[1].Kind != contract.InstructionNested {
+		t.Errorf("files = %+v", inv.Files)
+	}
+	if task := res.Manifest.Task("inventory"); !slices.Equal(task.Artifacts, []string{storage.InstructionInventoryFile}) {
+		t.Errorf("inventory artifacts = %v", task.Artifacts)
+	}
+}
+
 func TestDiscoveryFailureFailsRun(t *testing.T) {
 	e := newEnv(t)
 	e.h.Responders["discovery"] = fake.Fail(harness.ErrTimeout, "too slow")
@@ -220,6 +260,9 @@ func TestDiscoveryFailureFailsRun(t *testing.T) {
 	}
 	if m.Task("report").Status != contract.TaskSucceeded {
 		t.Error("a failed run still gets a report")
+	}
+	if s := m.Task("inventory").Status; s != contract.TaskSucceeded {
+		t.Errorf("inventory = %s; it does not depend on discovery", s)
 	}
 	summary := readFile(t, res.Run.Path("report/"+report.ExecutiveSummary))
 	if !strings.Contains(summary, "FAILED audit") || !strings.Contains(summary, "Task discovery failed") {

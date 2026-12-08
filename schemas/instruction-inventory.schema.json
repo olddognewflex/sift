@@ -1,0 +1,167 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "description": "Sorted by path.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "approx_tokens": {
+            "description": "Text only, see token_estimator; 0 when the content was not read.",
+            "type": "integer"
+          },
+          "auto_loaded": {
+            "description": "A harness loads it without being asked; otherwise it is opened on demand.",
+            "type": "boolean"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "content": {
+            "enum": [
+              "text",
+              "binary",
+              "oversized"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "root_instructions",
+              "nested_instructions",
+              "skill",
+              "rule",
+              "domain_doc"
+            ],
+            "type": "string"
+          },
+          "lines": {
+            "description": "Text only; 0 when the content was not read.",
+            "type": "integer"
+          },
+          "link_target": {
+            "description": "For a symlink inside the snapshot: the snapshot-relative path it resolves to.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Path relative to the snapshot root, using forward slashes.",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "The known-location pattern that matched.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "pattern",
+          "auto_loaded",
+          "content",
+          "bytes",
+          "lines",
+          "approx_tokens"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "max_file_bytes": {
+      "description": "Larger files are recorded as oversized and not read.",
+      "type": "integer"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "integer"
+    },
+    "skipped": {
+      "description": "Sorted by path.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "symlink_outside_snapshot",
+              "broken_symlink"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "snapshot_digest": {
+      "type": "string"
+    },
+    "token_estimator": {
+      "description": "How approx_tokens is computed.",
+      "type": "string"
+    },
+    "totals": {
+      "description": "One per kind, in kind order.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "approx_tokens": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "root_instructions",
+              "nested_instructions",
+              "skill",
+              "rule",
+              "domain_doc"
+            ],
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "files",
+          "bytes",
+          "lines",
+          "approx_tokens"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "schema_version",
+    "run_id",
+    "snapshot_digest",
+    "token_estimator",
+    "max_file_bytes",
+    "files",
+    "totals",
+    "skipped"
+  ],
+  "title": "Sift instruction inventory",
+  "type": "object"
+}
