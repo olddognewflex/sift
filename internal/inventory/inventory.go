@@ -82,13 +82,20 @@ type Options struct {
 	MaxFileBytes int64
 	// ExportSkipped is the snapshot export's skipped paths
 	// (manifest repository.skipped_paths, "path (why)"). Snapshot export
-	// drops symlinks, so a symlinked instruction file is only visible here.
+	// drops symlinks and submodules, so agent-facing files behind them are
+	// only visible here.
 	ExportSkipped []string
 }
 
+// notExported maps an export skip suffix to the inventory's reason.
+var notExported = map[string]contract.InventorySkipReason{
+	" (symlink)":   contract.SkipSymlinkNotExported,
+	" (submodule)": contract.SkipSubmoduleNotExported,
+}
+
 // Build inventories the snapshot at root. The result is sorted and has no
-// timestamps, so for the same snapshot content and run ID it marshals to
-// identical bytes. Warnings describe skipped symlinks.
+// timestamps, so for the same snapshot content, export skipped paths and
+// run ID it marshals to identical bytes. Warnings describe skipped paths.
 func Build(root string, opts Options) (contract.InstructionInventory, []string, error) {
 	inv, warnings, err := build(root, opts)
 	if err != nil {
@@ -119,8 +126,11 @@ func build(root string, opts Options) (contract.InstructionInventory, []string, 
 		warnings = append(warnings, fmt.Sprintf("instruction inventory skipped %s: %s", rel, reason))
 	}
 	for _, s := range opts.ExportSkipped {
-		if rel, ok := strings.CutSuffix(s, " (symlink)"); ok && Relevant(rel) {
-			skip(rel, contract.SkipSymlinkNotExported)
+		for suffix, reason := range notExported {
+			// Export reports unsafe paths unchecked; they can't be recorded.
+			if rel, ok := strings.CutSuffix(s, suffix); ok && contract.ValidRelPath(rel) && Relevant(rel) {
+				skip(rel, reason)
+			}
 		}
 	}
 	err = filepath.WalkDir(realRoot, func(full string, d fs.DirEntry, err error) error {
@@ -183,10 +193,11 @@ func resolveLink(root, full string) (string, contract.InventorySkipReason) {
 	return resolved, ""
 }
 
-// Relevant reports whether a symlink at rel could hide agent-facing files:
-// it matches a location, or is a directory on the way to one. The
-// any-depth rows (`**/CLAUDE.md`) would make every directory relevant, so
-// only rows anchored at the root count for directories.
+// Relevant reports whether a symlink or submodule at rel could hide
+// agent-facing files: it matches a location, or could be a directory on
+// the way to or inside a root-anchored one (Git does not say whether a
+// symlink's target is a directory). The any-depth rows (`**/CLAUDE.md`)
+// would make every directory relevant, so they count only as matches.
 func Relevant(rel string) bool {
 	if _, ok := Match(rel); ok {
 		return true

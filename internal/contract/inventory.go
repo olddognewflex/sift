@@ -13,7 +13,7 @@ type InstructionKind string
 
 const (
 	// InstructionRoot is a top-level instruction file (AGENTS.md, CLAUDE.md,
-	// GEMINI.md at the repository root).
+	// GEMINI.md at the repository root, and .claude/CLAUDE.md).
 	InstructionRoot InstructionKind = "root_instructions"
 	// InstructionNested is an instruction file in a subdirectory.
 	InstructionNested InstructionKind = "nested_instructions"
@@ -53,17 +53,21 @@ func (InstructionContent) Enum() []string { return []string{"text", "binary", "o
 type InventorySkipReason string
 
 const (
-	// SkipSymlinkNotExported: snapshot export drops symlinks, so the file
-	// is absent from the snapshot (see repository.skipped_paths).
-	SkipSymlinkNotExported InventorySkipReason = "symlink_not_exported"
-	SkipSymlinkOutside     InventorySkipReason = "symlink_outside_snapshot"
-	SkipSymlinkBroken      InventorySkipReason = "broken_symlink"
+	// SkipSymlinkNotExported and SkipSubmoduleNotExported: snapshot export
+	// drops symlinks and submodules, so what they hold is absent from the
+	// snapshot (see repository.skipped_paths).
+	SkipSymlinkNotExported   InventorySkipReason = "symlink_not_exported"
+	SkipSubmoduleNotExported InventorySkipReason = "submodule_not_exported"
+	// The rest arise only for symlinks inside the snapshot, which export
+	// never creates.
+	SkipSymlinkOutside InventorySkipReason = "symlink_outside_snapshot"
+	SkipSymlinkBroken  InventorySkipReason = "broken_symlink"
 	// SkipSymlinkDirectory: symlinks to directories are never followed.
 	SkipSymlinkDirectory InventorySkipReason = "symlink_directory"
 )
 
 func (InventorySkipReason) Enum() []string {
-	return []string{"symlink_not_exported", "symlink_outside_snapshot", "broken_symlink", "symlink_directory"}
+	return []string{"symlink_not_exported", "submodule_not_exported", "symlink_outside_snapshot", "broken_symlink", "symlink_directory"}
 }
 
 // InstructionFile is one inventoried file.
@@ -96,7 +100,8 @@ type InventorySkip struct {
 
 // InstructionInventory lists every agent-facing file in a snapshot. It is
 // computed in code and, apart from run_id, depends only on the snapshot's
-// content. An empty inventory is valid.
+// content and the paths its export skipped (the digest covers only the
+// former). An empty inventory is valid.
 type InstructionInventory struct {
 	Header
 	SnapshotDigest string             `json:"snapshot_digest"`

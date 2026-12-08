@@ -91,6 +91,7 @@
           "reason": {
             "enum": [
               "symlink_not_exported",
+              "submodule_not_exported",
               "symlink_outside_snapshot",
               "broken_symlink",
               "symlink_directory"

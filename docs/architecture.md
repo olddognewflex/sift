@@ -167,17 +167,22 @@ counted. A document whose path does not mark it is left out when its title
 can't be read for either reason. Totals are kept per kind and count each
 path, so a file reached through an in-snapshot symlink counts twice.
 
-Snapshot export drops symlinks (`repository.skipped_paths`), so a common
-`CLAUDE.md -> AGENTS.md` link is absent from the snapshot. The inventory
-reports each dropped symlink that could hide agent-facing files (it
-matches a location, or is a directory on the way to a root-anchored one
-such as `.claude/skills`) as skipped, `symlink_not_exported`, with a run
-warning. Symlinks found in the snapshot itself are never followed into
-directories (`symlink_directory`), and one that resolves outside the
-snapshot or nowhere is skipped the same way. The output is sorted
-and carries no timestamps: for the same snapshot digest it is identical
-byte for byte, apart from `run_id`. An empty inventory is a valid result
-and is still written.
+Snapshot export drops symlinks and submodules
+(`repository.skipped_paths`), so a common `CLAUDE.md -> AGENTS.md` link
+is absent from the snapshot. The inventory reports each dropped path that
+could hide agent-facing files (it matches a location, or could be a
+directory on the way to or inside a root-anchored one such as
+`.claude/skills`) as skipped, `symlink_not_exported` or
+`submodule_not_exported`, with a run warning. Export never creates
+symlinks, so the remaining reasons are defensive, for snapshots made
+otherwise: a symlink in the snapshot is never followed into a directory
+(`symlink_directory`), and one that resolves outside the snapshot or
+nowhere is skipped the same way.
+
+The output is sorted and carries no timestamps. For the same snapshot
+digest and the same `repository.skipped_paths` (the digest covers only
+exported files) it is identical byte for byte, apart from `run_id`. An
+empty inventory is a valid result and is still written.
 
 ## Finding lifecycle
 

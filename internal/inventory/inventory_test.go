@@ -255,13 +255,18 @@ func TestSymlinks(t *testing.T) {
 	inv, warnings, err := inventory.Build(root, inventory.Options{
 		RunID: "run-1", SnapshotDigest: "sha256:abc",
 		// What snapshot export reports for symlinks it dropped.
-		ExportSkipped: []string{"GEMINI.md (symlink)", "vendor/x (symlink)", "lib (submodule)", "docs/specs (symlink)"},
+		ExportSkipped: []string{
+			"GEMINI.md (symlink)", "vendor/x (symlink)", "lib (submodule)", "docs/specs (symlink)",
+			".claude/skills/shared (submodule)", "x.md (unsafe path)",
+			"a\\b/CLAUDE.md (symlink)", // unsafe path: export doesn't check symlink paths
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantSkipped := []contract.InventorySkip{
 		{Path: ".claude/skills", Reason: contract.SkipSymlinkOutside},
+		{Path: ".claude/skills/shared", Reason: contract.SkipSubmoduleNotExported},
 		{Path: ".cursor/rules", Reason: contract.SkipSymlinkDirectory},
 		{Path: ".kiro/steering/gone.md", Reason: contract.SkipSymlinkBroken},
 		{Path: "CLAUDE.md", Reason: contract.SkipSymlinkOutside},
@@ -402,6 +407,9 @@ func TestRelevant(t *testing.T) {
 		".cursor/rules": true, ".kiro": true, "docs": true, "docs/adr": true,
 		".github": true, ".github/workflows": false,
 		"vendor": false, "vendor/lib": false, "pkg/sub": false, "notes/design.md": false,
+		// Git doesn't say whether a symlink's target is a directory, so
+		// anything below a root-anchored ** row could hide a file.
+		"docs/img/logo.png": true, ".claude/skills/x/ref.md": true,
 	} {
 		if got := inventory.Relevant(rel); got != want {
 			t.Errorf("Relevant(%q) = %t", rel, got)
