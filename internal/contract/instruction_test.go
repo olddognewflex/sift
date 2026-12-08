@@ -97,6 +97,11 @@ func TestInstructionClaimCategory(t *testing.T) {
 	if err := review(CategoryCorrectness).Validate(); err == nil || !strings.Contains(err.Error(), "only allowed on instructions findings, not correctness") {
 		t.Errorf("claim on a correctness review: %v", err)
 	}
+	unclaimed := review(CategoryInstructions)
+	unclaimed.Report.Findings = []FindingDraft{validDraft()}
+	if err := unclaimed.Validate(); err == nil || !strings.Contains(err.Error(), "instruction: required on instructions findings") {
+		t.Errorf("instructions finding without a claim: %v", err)
+	}
 
 	set := func(cat Category) FindingSet {
 		f := Finding{ID: "INST-001", SourceRevision: "rev", Category: cat, ReportedBy: string(cat),

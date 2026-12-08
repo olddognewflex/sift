@@ -213,11 +213,14 @@ func (f FindingDraft) validateInstruction(p *problems, field string) {
 	}
 }
 
-// checkCategory rejects an instruction claim on a finding of any category
-// but instructions.
+// checkCategory requires an instruction claim on a finding of the
+// instructions category and rejects one on any other.
 func (f FindingDraft) checkCategory(p *problems, field string, cat Category) {
-	if f.Instruction != nil && cat != CategoryInstructions {
+	switch {
+	case f.Instruction != nil && cat != CategoryInstructions:
 		p.add(field+".instruction", "only allowed on %s findings, not %s", CategoryInstructions, cat)
+	case f.Instruction == nil && cat == CategoryInstructions:
+		p.add(field+".instruction", "required on %s findings", CategoryInstructions)
 	}
 }
 
@@ -235,8 +238,9 @@ func (r ReviewReport) Validate() error {
 	return p.err()
 }
 
-// CheckCategory rejects instruction claims in the report of a reviewer of
-// any category but instructions. Validate cannot check this: a report does
+// CheckCategory requires an instruction claim on every finding of an
+// instructions reviewer and rejects one from a reviewer of any other
+// category. Validate cannot check this: a report does
 // not know its reviewer.
 func (r ReviewReport) CheckCategory(cat Category) error {
 	var p problems

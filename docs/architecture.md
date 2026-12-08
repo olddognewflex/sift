@@ -156,7 +156,7 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   evidence item is verified, none is contradicted, and every location
   exists. Otherwise the finding is `needs_investigation`.
 - A finding about agent-facing text (category `instructions`, and no
-  other) carries an `instruction` claim: `restates_code` (delete),
+  other) must carry an `instruction` claim: `restates_code` (delete),
   `enforceable` (convert, then delete the prose; names a `mechanism` and a
   `sketch`), `contradicted` (fix or delete), or `judgment` (keep only if
   concise; records `bytes` and optional `tightened` wording). The class

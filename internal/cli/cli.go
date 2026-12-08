@@ -409,8 +409,9 @@ func findingsCmd(d Deps, load loader) *cobra.Command {
 		Short: "List findings with category, severity, confidence and validation state",
 		Long: `Lists a run's findings. For a verify run the table adds each finding's
 OUTCOME (fixed, still_present, cannot_tell or unverified), and STATE is the
-finding's state at the audit. --state and --outcome combine: a finding is
-listed only if it matches both.`,
+finding's state at the audit. A listing with an instruction finding adds
+its CLASS and recommended ACTION (- for other findings). --state and
+--outcome combine: a finding is listed only if it matches both.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Changed, not non-empty: --state "" must not list every finding.
