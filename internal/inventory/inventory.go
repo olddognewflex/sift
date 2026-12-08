@@ -325,9 +325,10 @@ func hasDocWord(s string) bool {
 }
 
 // Title returns the text of a Markdown document's first level-one ATX
-// heading ("# Title") outside fenced code blocks, or "". Fences follow
-// CommonMark: a block opened by n backticks or tildes closes only on a
-// line of at least n of the same character with nothing after it.
+// heading ("# Title") outside fenced code blocks, or "". As in
+// CommonMark, the heading may be indented by up to three spaces, and a
+// fenced block opened by n backticks or tildes closes only on a line of
+// at least n of the same character with nothing after it.
 func Title(data []byte) string {
 	var open fence
 	for line := range strings.Lines(strings.TrimPrefix(string(data), "\uFEFF")) {
@@ -343,7 +344,7 @@ func Title(data []byte) string {
 			}
 			continue
 		}
-		if t, ok := strings.CutPrefix(line, "# "); ok {
+		if t, ok := strings.CutPrefix(trimIndent(line), "# "); ok {
 			return strings.TrimSpace(t)
 		}
 	}
@@ -358,12 +359,23 @@ type fence struct {
 	info string
 }
 
+// trimIndent strips up to three leading spaces, the indent CommonMark
+// allows before a block marker. A line indented further is returned
+// unchanged, so it can't match one (it is an indented code block).
+func trimIndent(line string) string {
+	rest := strings.TrimLeft(line, " ")
+	if len(line)-len(rest) > 3 {
+		return line
+	}
+	return rest
+}
+
 // parseFence reports whether line is a CommonMark code fence: up to
 // three spaces of indent, then three or more backticks or tildes. A
 // backtick fence's info string may not contain a backtick.
 func parseFence(line string) (fence, bool) {
-	rest := strings.TrimLeft(line, " ")
-	if len(line)-len(rest) > 3 || rest == "" || (rest[0] != '`' && rest[0] != '~') {
+	rest := trimIndent(line)
+	if rest == "" || (rest[0] != '`' && rest[0] != '~') {
 		return fence{}, false
 	}
 	c := rest[0]

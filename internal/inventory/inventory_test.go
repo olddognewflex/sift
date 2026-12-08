@@ -412,6 +412,11 @@ func TestDomainDocRule(t *testing.T) {
 		"    ```\n# Real\n":                  "Real",
 		// A backtick in a backtick fence's info string is not a fence.
 		"``` a`b\n# Real\n": "Real",
+		// Headings may be indented by up to three spaces.
+		"   # Architecture\n":             "Architecture",
+		" # First\n# Second\n":            "First",
+		"    # Code\n# Real\n":            "Real",
+		"```\n   # Inner\n```\n# Outer\n": "Outer",
 	}
 	for in, want := range titles {
 		if got := inventory.Title([]byte(in)); got != want {
