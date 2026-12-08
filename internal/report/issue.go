@@ -124,7 +124,8 @@ func writeInstruction(b *strings.Builder, c *contract.InstructionClaim) {
 // block writes a bold label and text in a fence the text cannot close, or
 // nothing when the text is empty.
 func block(b *strings.Builder, label, text string) {
-	if text = strings.TrimSpace(text); text != "" {
+	// Only blank lines are trimmed: a sketch's indentation is kept.
+	if text = strings.Trim(text, "\r\n"); strings.TrimSpace(text) != "" {
 		f := fence(text)
 		fmt.Fprintf(b, "**%s:**\n\n%s\n%s\n%s\n\n", label, f, text, f)
 	}

@@ -27,7 +27,8 @@ func instructionDraft(class InstructionClass) FindingDraft {
 }
 
 // registerInstructions registers the instructions reviewer for one test,
-// so findings of that category pass the category enum.
+// so findings of that category pass the category enum. It swaps a package
+// global, so a test calling it must not run in parallel.
 func registerInstructions(t *testing.T) {
 	t.Helper()
 	old := Reviewers
@@ -123,17 +124,29 @@ func TestInstructionClaimCategory(t *testing.T) {
 }
 
 func TestInstructionClassKindAndAction(t *testing.T) {
-	for _, v := range InstructionClass("").Enum() {
-		c := InstructionClass(v)
-		want := ClassRisk
-		if c == InstructionContradicted {
-			want = ClassDefect
+	want := map[InstructionClass]struct {
+		kind   Classification
+		action string
+	}{
+		InstructionRestatesCode: {ClassRisk, "delete"},
+		InstructionEnforceable:  {ClassRisk, "convert, then delete the prose"},
+		InstructionContradicted: {ClassDefect, "fix or delete"},
+		InstructionJudgment:     {ClassRisk, "keep only if concise"},
+	}
+	if len(want) != len(InstructionClass("").Enum()) {
+		t.Fatalf("table covers %d of %v", len(want), InstructionClass("").Enum())
+	}
+	for c, w := range want {
+		if c.Kind() != w.kind || c.Action() != w.action {
+			t.Errorf("%s: kind %s, action %q; want %s, %q", c, c.Kind(), c.Action(), w.kind, w.action)
 		}
-		if c.Kind() != want {
-			t.Errorf("%s.Kind() = %s, want %s", c, c.Kind(), want)
-		}
-		if c.Action() == "" {
-			t.Errorf("%s has no recommended action", c)
-		}
+	}
+}
+
+func TestDecisionRejectsCites(t *testing.T) {
+	d := validDecision(VerdictReject, "")
+	d.AdditionalEvidence = []Evidence{{Kind: EvidenceSource, Cites: CitesCode, Description: "d", Path: "a.go", StartLine: 1, EndLine: 1, Excerpt: "x"}}
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "additional_evidence[0].cites") {
+		t.Errorf("cites on Pruv's evidence: %v", err)
 	}
 }

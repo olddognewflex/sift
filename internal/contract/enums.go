@@ -134,8 +134,9 @@ func (InstructionClass) Enum() []string {
 }
 
 // Kind is the finding kind the class maps to: a contradicted instruction
-// is a defect, every other class a risk. An accepted instruction finding is
-// classified by it, so the evidence gate needs no special case.
+// is a defect, every other class a risk. Pruv is to classify an accepted
+// instruction finding by it, so the evidence gate needs no special case.
+// Nothing enforces that yet: the Instructions reviewer is not registered.
 func (c InstructionClass) Kind() Classification {
 	if c == InstructionContradicted {
 		return ClassDefect

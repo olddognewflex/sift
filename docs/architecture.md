@@ -160,10 +160,13 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   `enforceable` (convert, then delete the prose; names a `mechanism` and a
   `sketch`), `contradicted` (fix or delete), or `judgment` (keep only if
   concise; records `bytes` and optional `tightened` wording). The class
-  maps to the existing finding kind, so the gate has no special case:
+  maps to the existing finding kind, so the gate needs no special case:
   `contradicted` is a defect (accepted → `confirmed`) and every other
   class is a risk (accepted → `supported_risk`); see
-  `InstructionClass.Kind`. Its citations are ordinary source evidence
+  `InstructionClass.Kind`. Pruv's classification of an accepted
+  instruction finding is expected to follow it; nothing enforces that
+  until the Instructions reviewer is added. A claim from a reviewer of
+  another category is invalid output and is retried. Its citations are ordinary source evidence
   marked `cites: instruction` or `cites: code`, checked like any other.
   Every class cites the instruction lines; every class but `judgment` also
   cites the code that restates, could enforce, or contradicts them.

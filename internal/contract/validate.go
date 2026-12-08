@@ -235,6 +235,17 @@ func (r ReviewReport) Validate() error {
 	return p.err()
 }
 
+// CheckCategory rejects instruction claims in the report of a reviewer of
+// any category but instructions. Validate cannot check this: a report does
+// not know its reviewer.
+func (r ReviewReport) CheckCategory(cat Category) error {
+	var p problems
+	for i, f := range r.Findings {
+		f.checkCategory(&p, fmt.Sprintf("findings[%d]", i), cat)
+	}
+	return p.err()
+}
+
 func (r Review) Validate() error {
 	var p problems
 	r.Header.validate(&p, KindReview)
@@ -244,8 +255,8 @@ func (r Review) Validate() error {
 	if err := r.Report.Validate(); err != nil {
 		p.add("report", "%v", err)
 	}
-	for i, f := range r.Report.Findings {
-		f.checkCategory(&p, fmt.Sprintf("report.findings[%d]", i), r.Category)
+	if err := r.Report.CheckCategory(r.Category); err != nil {
+		p.add("report", "%v", err)
 	}
 	return p.err()
 }
@@ -311,6 +322,9 @@ func (d ValidationDecision) Validate() error {
 	}
 	for i, e := range d.AdditionalEvidence {
 		e.validate(&p, fmt.Sprintf("additional_evidence[%d]", i))
+		if e.Cites != "" {
+			p.add(fmt.Sprintf("additional_evidence[%d].cites", i), "only allowed on a reviewer's instruction findings")
+		}
 	}
 	return p.err()
 }

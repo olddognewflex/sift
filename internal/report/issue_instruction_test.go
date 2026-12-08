@@ -8,10 +8,14 @@ import (
 	"github.com/olddognewflex/sift/internal/testutil"
 )
 
-// instructionItem is a supported-risk instruction finding of class c,
-// citing the instruction and the code.
+// instructionItem is an accepted instruction finding with claim c, in the
+// state its class maps to, citing the instruction and the code.
 func instructionItem(c *contract.InstructionClaim) Item {
-	f := finding("INST-001", testutil.CorrectnessReview().Findings[0], contract.StateSupportedRisk)
+	state := contract.StateSupportedRisk
+	if c.Class.Kind() == contract.ClassDefect {
+		state = contract.StateConfirmed
+	}
+	f := finding("INST-001", testutil.CorrectnessReview().Findings[0], state)
 	f.Category = contract.CategoryInstructions
 	f.Instruction = c
 	f.Evidence = []contract.Evidence{
@@ -29,10 +33,10 @@ func TestIssueBodyInstructionClaim(t *testing.T) {
 		want    []string
 		without []string
 	}{
-		{"enforceable", &contract.InstructionClaim{Class: contract.InstructionEnforceable, Mechanism: contract.MechanismCI, Sketch: "ci:\n  run: make test", Bytes: 14},
+		{"enforceable", &contract.InstructionClaim{Class: contract.InstructionEnforceable, Mechanism: contract.MechanismCI, Sketch: "\n  ci:\n    run: make test\n", Bytes: 14},
 			[]string{
 				"## Instruction claim\n\n- **Class:** `enforceable`\n- **Recommended action:** convert, then delete the prose\n- **Mechanism:** `ci`\n- **Size:** 14 bytes\n\n",
-				"**Sketch:**\n\n```\nci:\n  run: make test\n```\n",
+				"**Sketch:**\n\n```\n  ci:\n    run: make test\n```\n",
 				"1. `AGENTS.md:3` (verified; cites instruction): the rule\n",
 				"2. `Makefile:1` (verified; cites code): the target\n",
 			},
