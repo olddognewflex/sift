@@ -393,7 +393,8 @@ func (a *auditor) runReview(ctx context.Context, reviewer string) error {
 		}
 	}
 	max := a.plan.MaxFindingsPerRun
-	rep, err := execute[contract.ReviewReport](ctx, a, task.ID, task.ID, a.defs[reviewer], reviewPrompt(a.revision, task, max, a.discovery, a.limits(reviewer)), a.schemas["review"])
+	rep, err := execute[contract.ReviewReport](ctx, a, task.ID, task.ID, a.defs[reviewer], reviewPrompt(a.revision, task, max, a.discovery, a.limits(reviewer)), a.schemas["review"],
+		func(r contract.ReviewReport) error { return r.CheckCategory(task.Category) })
 	if err != nil {
 		return err
 	}
@@ -577,11 +578,13 @@ func newDecisionLog(run *storage.Run, n int) (*recordLog[contract.DecisionRecord
 
 // execute runs one agent with retries, persisting the prompt, raw output
 // and an execution record for every attempt, and returns the strictly
-// decoded, validated output.
+// decoded, validated output. Each check also validates the output, with
+// context the output itself lacks; a failed check is retried like invalid
+// output.
 func execute[T any, PT interface {
 	*T
 	contract.Validator
-}](ctx context.Context, a *auditor, taskID, execKey string, def agent.Definition, prompt string, outSchema []byte) (T, error) {
+}](ctx context.Context, a *auditor, taskID, execKey string, def agent.Definition, prompt string, outSchema []byte, checks ...func(T) error) (T, error) {
 	cfg := a.opts.Config
 	model, timeout, budget := cfg.Limits(def.Name)
 	attempts := 1 + cfg.Agents.Retries
@@ -609,7 +612,14 @@ func execute[T any, PT interface {
 			if werr := a.run.WriteFile(path.Join(rel, "output.json"), res.Output); werr != nil {
 				return out, werr
 			}
-			if derr := contract.Decode(res.Output, PT(&out)); derr != nil {
+			derr := contract.Decode(res.Output, PT(&out))
+			for _, check := range checks {
+				if derr != nil {
+					break
+				}
+				derr = check(out)
+			}
+			if derr != nil {
 				err = &harness.Error{Kind: harness.ErrInvalidOutput, Msg: "structured output failed validation", Meta: meta, Err: derr}
 			}
 		}

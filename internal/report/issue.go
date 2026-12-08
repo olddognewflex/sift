@@ -55,6 +55,7 @@ func IssueBody(it Item, info IssueInfo) string {
 	section(&b, "Problem", it.Claim)
 	para(&b, "When it happens", it.TriggeringConditions)
 	para(&b, "Impact", it.ExpectedImpact)
+	writeInstruction(&b, it.Instruction)
 
 	if len(it.Locations) > 0 {
 		fmt.Fprintf(&b, "## Locations\n\nLine numbers refer to the audited revision `%s`.\n\n", it.SourceRevision)
@@ -100,6 +101,36 @@ func IssueBody(it Item, info IssueInfo) string {
 	return b.String()
 }
 
+// writeInstruction renders an instruction claim's class and recommended
+// action, with the fields its class carries, or nothing when c is nil.
+func writeInstruction(b *strings.Builder, c *contract.InstructionClaim) {
+	if c == nil {
+		return
+	}
+	b.WriteString("## Instruction claim\n\n")
+	bullet(b, "Class", rawCodeSpan(string(c.Class)))
+	bullet(b, "Recommended action", c.Class.Action())
+	if c.Mechanism != "" {
+		bullet(b, "Mechanism", rawCodeSpan(string(c.Mechanism)))
+	}
+	if c.Bytes > 0 {
+		bullet(b, "Size", fmt.Sprintf("%d bytes", c.Bytes))
+	}
+	b.WriteString("\n")
+	block(b, "Sketch", c.Sketch)
+	block(b, "Tightened wording", c.Tightened)
+}
+
+// block writes a bold label and text in a fence the text cannot close, or
+// nothing when the text is empty.
+func block(b *strings.Builder, label, text string) {
+	// Only blank lines are trimmed: a sketch's indentation is kept.
+	if text = strings.Trim(text, "\r\n"); strings.TrimSpace(text) != "" {
+		f := fence(text)
+		fmt.Fprintf(b, "**%s:**\n\n%s\n%s\n%s\n\n", label, f, text, f)
+	}
+}
+
 // writeIssueEvidence lists each evidence item with its mechanical check,
 // as writeDetails does, with fences that the excerpt cannot close.
 func writeIssueEvidence(b *strings.Builder, it Item, info IssueInfo) {
@@ -111,7 +142,11 @@ func writeIssueEvidence(b *strings.Builder, it Item, info IssueInfo) {
 			status = check.Status
 		}
 		if e.Kind == contract.EvidenceSource {
-			fmt.Fprintf(b, "%d. %s (%s): %s\n", i+1, info.location(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), status, strings.TrimSpace(e.Description))
+			cites := ""
+			if e.Cites != "" {
+				cites = "; cites " + string(e.Cites)
+			}
+			fmt.Fprintf(b, "%d. %s (%s%s): %s\n", i+1, info.location(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), status, cites, strings.TrimSpace(e.Description))
 			if status == contract.CheckRelocated {
 				fmt.Fprintf(b, "   (%s)\n", check.Detail)
 			}

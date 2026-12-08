@@ -409,8 +409,9 @@ func findingsCmd(d Deps, load loader) *cobra.Command {
 		Short: "List findings with category, severity, confidence and validation state",
 		Long: `Lists a run's findings. For a verify run the table adds each finding's
 OUTCOME (fixed, still_present, cannot_tell or unverified), and STATE is the
-finding's state at the audit. --state and --outcome combine: a finding is
-listed only if it matches both.`,
+finding's state at the audit. A listing with an instruction finding adds
+its CLASS and recommended ACTION (- for other findings). --state and
+--outcome combine: a finding is listed only if it matches both.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Changed, not non-empty: --state "" must not list every finding.
@@ -456,20 +457,7 @@ listed only if it matches both.`,
 				fmt.Fprintln(d.Stdout, "No findings.")
 				return nil
 			}
-			tw := tabwriter.NewWriter(d.Stdout, 0, 4, 2, ' ', 0)
-			if verify {
-				fmt.Fprintln(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\tOUTCOME\tTITLE")
-			} else {
-				fmt.Fprintln(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\tTITLE")
-			}
-			for _, it := range items {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t", it.ID, it.Category, it.Severity, it.Confidence, it.State)
-				if verify {
-					fmt.Fprintf(tw, "%s\t", itemOutcome(it))
-				}
-				fmt.Fprintf(tw, "%s\n", it.Title)
-			}
-			return tw.Flush()
+			return writeFindingsTable(d.Stdout, items, verify)
 		},
 	}
 	cmd.Flags().StringVar(&runID, "run", "", "run ID (default: latest run)")
@@ -477,6 +465,37 @@ listed only if it matches both.`,
 	cmd.Flags().StringVar(&outcome, "outcome", "", "only show findings with this verify outcome (verify runs only)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable JSON")
 	return cmd
+}
+
+// writeFindingsTable lists items for sift findings. A verify run adds each
+// finding's OUTCOME; a listing with an instruction finding adds CLASS and
+// the recommended ACTION, shown as - for findings without a claim.
+func writeFindingsTable(w io.Writer, items []report.Item, verify bool) error {
+	claims := slices.ContainsFunc(items, func(it report.Item) bool { return it.Instruction != nil })
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprint(tw, "ID\tCATEGORY\tSEVERITY\tCONFIDENCE\tSTATE\t")
+	if verify {
+		fmt.Fprint(tw, "OUTCOME\t")
+	}
+	if claims {
+		fmt.Fprint(tw, "CLASS\tACTION\t")
+	}
+	fmt.Fprintln(tw, "TITLE")
+	for _, it := range items {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t", it.ID, it.Category, it.Severity, it.Confidence, it.State)
+		if verify {
+			fmt.Fprintf(tw, "%s\t", itemOutcome(it))
+		}
+		if claims {
+			class, action := "-", "-"
+			if c := it.Instruction; c != nil {
+				class, action = string(c.Class), c.Class.Action()
+			}
+			fmt.Fprintf(tw, "%s\t%s\t", class, action)
+		}
+		fmt.Fprintf(tw, "%s\n", it.Title)
+	}
+	return tw.Flush()
 }
 
 func exportCmd(d Deps, load loader) *cobra.Command {

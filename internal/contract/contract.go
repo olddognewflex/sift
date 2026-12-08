@@ -63,6 +63,7 @@ type Evidence struct {
 	Environment string       `json:"environment,omitempty" desc:"Execution evidence: relevant environment."`
 	Result      string       `json:"result,omitempty" desc:"Execution evidence: observed result."`
 	Limitations string       `json:"limitations,omitempty" desc:"What this evidence does not establish."`
+	Cites       CitedText    `json:"cites,omitempty" desc:"Only on the evidence of a reviewer's instruction finding, never in a validator's additional_evidence: whether this source evidence quotes the instruction or the code that restates, could enforce, or contradicts it. Omit otherwise."`
 }
 
 // ---------------------------------------------------------------------------
@@ -143,6 +144,18 @@ type FindingDraft struct {
 	Remediation          string     `json:"remediation"`
 	Alternatives         string     `json:"alternatives,omitempty" desc:"Other options and their trade-offs."`
 	VerificationCriteria string     `json:"verification_criteria" desc:"How to verify that remediation worked."`
+	// Instruction is set only on findings of the instructions category.
+	Instruction *InstructionClaim `json:"instruction,omitempty" desc:"Instructions reviewer only: the classification of the agent-facing claim. Omit otherwise."`
+}
+
+// InstructionClaim classifies a claim made by agent-facing text. Its
+// citations are the finding's source evidence items, tagged with cites.
+type InstructionClaim struct {
+	Class     InstructionClass `json:"class" desc:"restates_code: code, types or config already say it (delete). enforceable: a machine could check it (convert, then delete the prose). contradicted: the code disagrees (fix or delete). judgment: irreducible judgment call (keep only if concise)."`
+	Mechanism Mechanism        `json:"mechanism,omitempty" desc:"enforceable only, and required: what would check the rule."`
+	Sketch    string           `json:"sketch,omitempty" desc:"enforceable only, and required: a concrete sketch of the check, such as the lint rule or test."`
+	Bytes     int              `json:"bytes,omitempty" desc:"Size of the instruction text in bytes. Required for judgment."`
+	Tightened string           `json:"tightened,omitempty" desc:"judgment only: shorter wording that keeps the rule."`
 }
 
 type Strength struct {

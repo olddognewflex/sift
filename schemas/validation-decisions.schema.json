@@ -50,6 +50,14 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "cites": {
+                      "description": "Only on the evidence of a reviewer's instruction finding, never in a validator's additional_evidence: whether this source evidence quotes the instruction or the code that restates, could enforce, or contradicts it. Omit otherwise.",
+                      "enum": [
+                        "instruction",
+                        "code"
+                      ],
+                      "type": "string"
+                    },
                     "command": {
                       "description": "Execution evidence: the exact command run.",
                       "type": "string"

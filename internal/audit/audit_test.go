@@ -259,6 +259,35 @@ func TestInvalidOutputIsRetriedWithFeedback(t *testing.T) {
 	}
 }
 
+// An instruction claim from a reviewer of another category is invalid
+// output: it is retried with feedback rather than failing the write.
+func TestInstructionClaimFromOtherReviewerIsRetried(t *testing.T) {
+	e := newEnv(t)
+	good := testutil.CorrectnessReview()
+	bad := testutil.CorrectnessReview()
+	bad.Findings[0].Instruction = &contract.InstructionClaim{Class: contract.InstructionJudgment, Bytes: 10}
+	bad.Findings[0].Evidence[0].Cites = contract.CitesInstruction
+	e.h.Responders["correctness"] = func(_ harness.Request, call int) (json.RawMessage, error) {
+		if call == 1 {
+			return json.Marshal(bad)
+		}
+		return json.Marshal(good)
+	}
+	res, err := e.run(t, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := res.Manifest.Task("review-correctness")
+	if task.Status != contract.TaskSucceeded || len(task.Executions) != 2 {
+		t.Fatalf("task = %s, %d attempts", task.Status, len(task.Executions))
+	}
+	var first contract.ExecutionResult
+	if err := res.Run.ReadJSON(task.Executions[0], &first); err != nil || first.ErrorKind != string(harness.ErrInvalidOutput) ||
+		!strings.Contains(first.Error, "only allowed on instructions findings, not correctness") {
+		t.Fatalf("first attempt = %+v %v", first, err)
+	}
+}
+
 func TestInvalidOutputExhaustsRetries(t *testing.T) {
 	e := newEnv(t)
 	e.h.Responders["correctness"] = fake.JSON(map[string]any{"unexpected": true})

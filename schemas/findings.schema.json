@@ -33,6 +33,14 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "cites": {
+                  "description": "Only on the evidence of a reviewer's instruction finding, never in a validator's additional_evidence: whether this source evidence quotes the instruction or the code that restates, could enforce, or contradicts it. Omit otherwise.",
+                  "enum": [
+                    "instruction",
+                    "code"
+                  ],
+                  "type": "string"
+                },
                 "command": {
                   "description": "Execution evidence: the exact command run.",
                   "type": "string"
@@ -127,6 +135,49 @@
           },
           "id": {
             "type": "string"
+          },
+          "instruction": {
+            "additionalProperties": false,
+            "description": "Instructions reviewer only: the classification of the agent-facing claim. Omit otherwise.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the instruction text in bytes. Required for judgment.",
+                "type": "integer"
+              },
+              "class": {
+                "description": "restates_code: code, types or config already say it (delete). enforceable: a machine could check it (convert, then delete the prose). contradicted: the code disagrees (fix or delete). judgment: irreducible judgment call (keep only if concise).",
+                "enum": [
+                  "restates_code",
+                  "enforceable",
+                  "contradicted",
+                  "judgment"
+                ],
+                "type": "string"
+              },
+              "mechanism": {
+                "description": "enforceable only, and required: what would check the rule.",
+                "enum": [
+                  "lint",
+                  "type",
+                  "test",
+                  "ci",
+                  "schema"
+                ],
+                "type": "string"
+              },
+              "sketch": {
+                "description": "enforceable only, and required: a concrete sketch of the check, such as the lint rule or test.",
+                "type": "string"
+              },
+              "tightened": {
+                "description": "judgment only: shorter wording that keeps the rule.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "class"
+            ],
+            "type": "object"
           },
           "location_checks": {
             "items": {
