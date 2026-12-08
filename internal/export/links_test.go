@@ -2,6 +2,7 @@ package export
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,11 @@ func TestWebBase(t *testing.T) {
 		"https://192.168.1.10/o/r":                    "",
 		"git@10.0.0.1:o/r.git":                        "",
 		"https://x@github.com:/o/r":                   "https://github.com/o/r",
+		"ssh://git@ssh.github.com:443/o/r.git":        "https://github.com/o/r",
+		"git@ssh.github.com:o/r.git":                  "https://github.com/o/r",
+		"ssh://git@altssh.gitlab.com:443/g/r.git":     "https://gitlab.com/g/r",
+		"git@github.com:o/r.git?access_token=VALUE":   "",
+		"git@github.com:o/r#VALUE":                    "",
 		"https://github.com:99999/o/r":                "",
 		"not a url":                                   "",
 		"":                                            "",
@@ -102,6 +108,20 @@ func TestLocationURL(t *testing.T) {
 		if got := l.url(tc.loc); got != tc.want {
 			t.Errorf("url(%+v) = %q, want %q", tc.loc, got, tc.want)
 		}
+	}
+	for base, want := range map[string]string{
+		"https://gitlab.com/g/sub/r":          "https://gitlab.com/g/sub/r/-/blob/" + sha + "/pkg/a.go#L5-9",
+		"https://gitlab.example.com:8443/g/r": "https://gitlab.example.com:8443/g/r/-/blob/" + sha + "/pkg/a.go#L5-9",
+		"https://code.example.com/g/r":        "https://code.example.com/g/r/blob/" + sha + "/pkg/a.go#L5-L9",
+		"https://notgitlab.com/g/r":           "https://notgitlab.com/g/r/blob/" + sha + "/pkg/a.go#L5-L9",
+	} {
+		got := links{base: base, commit: sha}.url(contract.Location{Path: "pkg/a.go", StartLine: 5, EndLine: 9})
+		if got != want {
+			t.Errorf("range on %s = %q, want %q", base, got, want)
+		}
+	}
+	if got := (links{base: "https://gitlab.com/g/r", commit: sha}).url(contract.Location{Path: "a.go", StartLine: 3, EndLine: 3}); got != "https://gitlab.com/g/r/-/blob/"+sha+"/a.go#L3" {
+		t.Errorf("GitLab single line: %q", got)
 	}
 	sha256 := strings.Repeat("b", 64)
 	if got := (links{base: "https://h.io/o/r", commit: sha256}).url(contract.Location{Path: "x.go", StartLine: 1, EndLine: 1}); got != "https://h.io/o/r/blob/"+sha256+"/x.go#L1" {
@@ -164,8 +184,21 @@ func TestRemoteBaseNeverFails(t *testing.T) {
 	if got := remoteBase(ctx, filepath.Join(t.TempDir(), "missing")); got != "" {
 		t.Errorf("missing dir: %q", got)
 	}
+	if got := remoteBase(ctx, "/a"+string(filepath.ListSeparator)+"b/repo"); got != "" {
+		t.Errorf("list separator in path: %q", got)
+	}
 	if got := remoteBase(ctx, "relative/repo"); got != "" {
 		t.Errorf("relative path: %q", got)
+	}
+	// A directory left by a removed nested checkout must not read the
+	// enclosing repository's remote.
+	parent := remoteRepo(t, "https://github.com/parent/x.git")
+	child := filepath.Join(parent, "vendor", "child")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteBase(ctx, child); got != "" {
+		t.Errorf("empty subdirectory of a repo: %q", got)
 	}
 	// An inherited GIT_DIR must not make git read another repository.
 	other := remoteRepo(t, "https://github.com/other/x.git")

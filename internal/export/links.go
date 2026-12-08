@@ -47,7 +47,8 @@ func (l links) info(it report.Item, runID, fp string) report.IssueInfo {
 	return info
 }
 
-// url links a location with GitHub-style line anchors (#L5, #L5-L9).
+// url links a location with GitHub-style line anchors (#L5, #L5-L9), or
+// GitLab's (/-/blob/..., #L5-9) on a GitLab host.
 func (l links) url(loc contract.Location) string {
 	if !contract.ValidRelPath(loc.Path) || loc.StartLine < 1 {
 		return ""
@@ -56,18 +57,35 @@ func (l links) url(loc contract.Location) string {
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)
 	}
-	u := l.base + "/blob/" + l.commit + "/" + strings.Join(segs, "/") + "#L" + strconv.Itoa(loc.StartLine)
+	blob, rangeSep := "/blob/", "-L"
+	if gitLabBase(l.base) {
+		blob, rangeSep = "/-/blob/", "-"
+	}
+	u := l.base + blob + l.commit + "/" + strings.Join(segs, "/") + "#L" + strconv.Itoa(loc.StartLine)
 	if loc.EndLine > loc.StartLine {
-		u += "-L" + strconv.Itoa(loc.EndLine)
+		u += rangeSep + strconv.Itoa(loc.EndLine)
 	}
 	return u
+}
+
+// gitLabBase reports whether a web base is on gitlab.com or a host named
+// gitlab.<domain>, the usual name of a self-managed GitLab.
+func gitLabBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	h := u.Hostname()
+	return h == "gitlab.com" || strings.HasPrefix(h, "gitlab.")
 }
 
 // remoteBase returns the web base of the repository's origin remote, or ""
 // when there is none or git fails. The remote URL itself may hold
 // credentials, so it is never returned or printed.
 func remoteBase(ctx context.Context, repo string) string {
-	if !filepath.IsAbs(repo) {
+	ceiling := filepath.Dir(filepath.Clean(repo))
+	// Git splits the ceiling on the list separator, which nothing escapes.
+	if !filepath.IsAbs(repo) || strings.ContainsRune(ceiling, filepath.ListSeparator) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -79,7 +97,11 @@ func remoteBase(ctx context.Context, repo string) string {
 		k, _, _ := strings.Cut(kv, "=")
 		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"}, k)
 	})
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	// Without a ceiling, a checkout removed but for its directory (say, a
+	// deinitialized submodule) would read the enclosing repository's
+	// remote, and pair it with the audited commit and paths.
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0",
+		"GIT_CEILING_DIRECTORIES="+ceiling)
 	cmd.WaitDelay = time.Second // a child holding stdout open cannot outlast the timeout
 	out, err := cmd.Output()
 	if err != nil {
@@ -92,6 +114,10 @@ var (
 	scpRemote = regexp.MustCompile(`^(?:[^@/\s]+@)?([A-Za-z0-9.-]+):(.+)$`)
 	dnsName   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$`)
 )
+
+// sshHosts are SSH-only endpoints of a web host, such as GitHub's and
+// GitLab's SSH over port 443.
+var sshHosts = map[string]string{"ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com"}
 
 // noBlobHosts serve files at URLs other than GitHub's
 // /blob/<commit>/<path>#L<n>, so their remotes get no links (as do
@@ -120,6 +146,11 @@ func webBase(remote string) string {
 		p = u.Path
 	} else if m := scpRemote.FindStringSubmatch(remote); m != nil {
 		host, p = m[1], m[2]
+		// Not a URL, so a query or fragment would be kept as path data,
+		// and could hold a token (o/r.git?access_token=...).
+		if strings.ContainsAny(p, "?#") {
+			return ""
+		}
 	} else {
 		return ""
 	}
@@ -127,6 +158,9 @@ func webBase(remote string) string {
 	// DNS name: no IP literals, and a dot, which rules out drive letters
 	// (C:/x) and ssh host aliases.
 	host = strings.ToLower(host)
+	if web, ok := sshHosts[host]; ok && port == "" {
+		host = web
+	}
 	if !dnsName.MatchString(host) || !strings.Contains(host, ".") || net.ParseIP(host) != nil ||
 		slices.Contains(noBlobHosts, host) || strings.HasSuffix(host, ".visualstudio.com") {
 		return ""
