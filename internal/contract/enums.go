@@ -109,6 +109,81 @@ const (
 
 func (Classification) Enum() []string { return []string{"defect", "risk"} }
 
+// CategoryInstructions is the category of findings about agent-facing text
+// (instruction files and skills), the only findings that may carry an
+// InstructionClaim. Its reviewer is not registered in Reviewers yet.
+const CategoryInstructions Category = "instructions"
+
+// InstructionClass classifies a claim made by agent-facing text.
+type InstructionClass string
+
+const (
+	// InstructionRestatesCode: code, types or config already say it.
+	InstructionRestatesCode InstructionClass = "restates_code"
+	// InstructionEnforceable: a linter, type, test, CI step or schema
+	// could check it.
+	InstructionEnforceable InstructionClass = "enforceable"
+	// InstructionContradicted: the code disagrees with it.
+	InstructionContradicted InstructionClass = "contradicted"
+	// InstructionJudgment: an irreducible judgment call.
+	InstructionJudgment InstructionClass = "judgment"
+)
+
+func (InstructionClass) Enum() []string {
+	return []string{"restates_code", "enforceable", "contradicted", "judgment"}
+}
+
+// Kind is the finding kind the class maps to: a contradicted instruction
+// is a defect, every other class a risk. An accepted instruction finding is
+// classified by it, so the evidence gate needs no special case.
+func (c InstructionClass) Kind() Classification {
+	if c == InstructionContradicted {
+		return ClassDefect
+	}
+	return ClassRisk
+}
+
+// Action is the recommended action for a claim of class c.
+func (c InstructionClass) Action() string {
+	switch c {
+	case InstructionRestatesCode:
+		return "delete"
+	case InstructionEnforceable:
+		return "convert, then delete the prose"
+	case InstructionContradicted:
+		return "fix or delete"
+	case InstructionJudgment:
+		return "keep only if concise"
+	}
+	return ""
+}
+
+// Mechanism is how an enforceable instruction could be checked by a
+// machine instead of read by an agent.
+type Mechanism string
+
+const (
+	MechanismLint   Mechanism = "lint"
+	MechanismType   Mechanism = "type"
+	MechanismTest   Mechanism = "test"
+	MechanismCI     Mechanism = "ci"
+	MechanismSchema Mechanism = "schema"
+)
+
+func (Mechanism) Enum() []string { return []string{"lint", "type", "test", "ci", "schema"} }
+
+// CitedText says what a source evidence item of an instruction finding
+// quotes: the instruction itself, or the code that restates, could enforce
+// or contradicts it.
+type CitedText string
+
+const (
+	CitesInstruction CitedText = "instruction"
+	CitesCode        CitedText = "code"
+)
+
+func (CitedText) Enum() []string { return []string{"instruction", "code"} }
+
 type ValidationState string
 
 const (

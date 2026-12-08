@@ -155,6 +155,20 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   `confirmed` (defect) or `supported_risk` (risk) only if at least one cited
   evidence item is verified, none is contradicted, and every location
   exists. Otherwise the finding is `needs_investigation`.
+- A finding about agent-facing text (category `instructions`, and no
+  other) carries an `instruction` claim: `restates_code` (delete),
+  `enforceable` (convert, then delete the prose; names a `mechanism` and a
+  `sketch`), `contradicted` (fix or delete), or `judgment` (keep only if
+  concise; records `bytes` and optional `tightened` wording). The class
+  maps to the existing finding kind, so the gate has no special case:
+  `contradicted` is a defect (accepted → `confirmed`) and every other
+  class is a risk (accepted → `supported_risk`); see
+  `InstructionClass.Kind`. Its citations are ordinary source evidence
+  marked `cites: instruction` or `cites: code`, checked like any other.
+  Every class cites the instruction lines; every class but `judgment` also
+  cites the code that restates, could enforce, or contradicts them.
+  Validation rejects a claim missing those citations, and a claim or a
+  `cites` tag on any other finding.
 - A finding whose validation failed is `unvalidated`, never accepted.
 - Candidates are never modified. The final state is derived once, from
   candidates plus decision records (`findings.Merge`), and stored in

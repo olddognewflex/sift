@@ -100,6 +100,12 @@ func (e Evidence) validate(p *problems, field string) {
 		p.required(field+".command", e.Command)
 		p.required(field+".result", e.Result)
 	}
+	if e.Cites != "" {
+		checkEnum(p, field+".cites", e.Cites)
+		if e.Kind != EvidenceSource {
+			p.add(field+".cites", "only source evidence cites lines")
+		}
+	}
 }
 
 func (d DiscoveryReport) Validate() error {
@@ -163,6 +169,56 @@ func (f FindingDraft) validate(p *problems, field string) {
 	for i, e := range f.Evidence {
 		e.validate(p, fmt.Sprintf("%s.evidence[%d]", field, i))
 	}
+	f.validateInstruction(p, field)
+}
+
+// validateInstruction checks an instruction claim and its citations: every
+// class cites the instruction lines, and every class but judgment also
+// cites the code that restates, could enforce, or contradicts them.
+func (f FindingDraft) validateInstruction(p *problems, field string) {
+	c := f.Instruction
+	if c == nil {
+		for i, e := range f.Evidence {
+			if e.Cites != "" {
+				p.add(fmt.Sprintf("%s.evidence[%d].cites", field, i), "only allowed on instruction findings")
+			}
+		}
+		return
+	}
+	field += ".instruction"
+	checkEnum(p, field+".class", c.Class)
+	if c.Class == InstructionEnforceable {
+		checkEnum(p, field+".mechanism", c.Mechanism)
+		p.required(field+".sketch", c.Sketch)
+	} else if c.Mechanism != "" || c.Sketch != "" {
+		p.add(field, "mechanism and sketch are only allowed when class is enforceable")
+	}
+	if c.Bytes < 0 || (c.Class == InstructionJudgment && c.Bytes == 0) {
+		p.add(field+".bytes", "must be positive (required when class is judgment)")
+	}
+	if c.Tightened != "" && c.Class != InstructionJudgment {
+		p.add(field+".tightened", "only allowed when class is judgment")
+	}
+	cited := map[CitedText]bool{}
+	for _, e := range f.Evidence {
+		if e.Kind == EvidenceSource {
+			cited[e.Cites] = true
+		}
+	}
+	if !cited[CitesInstruction] {
+		p.add(field, "cite the instruction lines with source evidence marked cites: instruction")
+	}
+	if c.Class != InstructionJudgment && Valid(c.Class) && !cited[CitesCode] {
+		p.add(field, "class %s must cite the code lines with source evidence marked cites: code", c.Class)
+	}
+}
+
+// checkCategory rejects an instruction claim on a finding of any category
+// but instructions.
+func (f FindingDraft) checkCategory(p *problems, field string, cat Category) {
+	if f.Instruction != nil && cat != CategoryInstructions {
+		p.add(field+".instruction", "only allowed on %s findings, not %s", CategoryInstructions, cat)
+	}
 }
 
 func (r ReviewReport) Validate() error {
@@ -188,6 +244,9 @@ func (r Review) Validate() error {
 	if err := r.Report.Validate(); err != nil {
 		p.add("report", "%v", err)
 	}
+	for i, f := range r.Report.Findings {
+		f.checkCategory(&p, fmt.Sprintf("report.findings[%d]", i), r.Category)
+	}
 	return p.err()
 }
 
@@ -198,6 +257,7 @@ func (f Finding) validate(p *problems, field string) {
 	checkEnum(p, field+".category", f.Category)
 	checkEnum(p, field+".validation_state", f.State)
 	f.FindingDraft.validate(p, field)
+	f.checkCategory(p, field, f.Category)
 	if len(f.EvidenceChecks) != len(f.Evidence) {
 		p.add(field+".evidence_checks", "have %d checks for %d evidence items", len(f.EvidenceChecks), len(f.Evidence))
 	}
