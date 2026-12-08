@@ -63,7 +63,7 @@ type Evidence struct {
 	Environment string       `json:"environment,omitempty" desc:"Execution evidence: relevant environment."`
 	Result      string       `json:"result,omitempty" desc:"Execution evidence: observed result."`
 	Limitations string       `json:"limitations,omitempty" desc:"What this evidence does not establish."`
-	Cites       CitedText    `json:"cites,omitempty" desc:"Instruction findings only: whether this source evidence quotes the instruction or the code that restates, could enforce, or contradicts it. Omit otherwise."`
+	Cites       CitedText    `json:"cites,omitempty" desc:"Only on the evidence of a reviewer's instruction finding, never in a validator's additional_evidence: whether this source evidence quotes the instruction or the code that restates, could enforce, or contradicts it. Omit otherwise."`
 }
 
 // ---------------------------------------------------------------------------

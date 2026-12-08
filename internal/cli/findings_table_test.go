@@ -46,6 +46,9 @@ func TestFindingsTableInstructionColumns(t *testing.T) {
 		}
 	}
 
+	if got := table(t, []report.Item{plain}, true); !regexp.MustCompile(`\sSTATE\s+OUTCOME\s+TITLE$`).MatchString(got[0]) {
+		t.Errorf("verify header without claims = %q", got[0])
+	}
 	if got := table(t, []report.Item{inst}, true); !regexp.MustCompile(`\sSTATE\s+OUTCOME\s+CLASS\s+ACTION\s+TITLE$`).MatchString(got[0]) {
 		t.Errorf("verify header = %q", got[0])
 	}
