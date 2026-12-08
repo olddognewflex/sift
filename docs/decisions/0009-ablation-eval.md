@@ -180,6 +180,10 @@ build inside the sandbox, and Mach service access (the keychain), which
   `--strict-mcp-config` blocks them.
 - **Auto memory.** Whether `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` prevents
   memory writes is documented, not observed.
+- **Skill shell injection.** Skills can run `` !`command` `` lines as
+  they load, outside the tool list (code.claude.com: skills). No probe
+  skill had one, so whether `disableSkillShellExecution` and a `Bash`
+  deny rule stop them under these flags is documented, not observed.
 
 ## Decision
 
@@ -242,8 +246,10 @@ env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 claude --print --output-format stream-json --verbose
        --tools Read,Edit,Write,Glob,Grep,Skill
        --setting-sources project --strict-mcp-config
-       --settings '{"disableAllHooks":true,"permissions":{"deny":
-                   ["Edit(./.claude/**)","Write(./.claude/**)"]}}'
+       --settings '{"disableAllHooks":true,
+                   "disableSkillShellExecution":true,
+                   "permissions":{"deny":
+                   ["Bash","Edit(./.claude/**)","Write(./.claude/**)"]}}'
        --permission-mode acceptEdits --permission-prompts none
        --no-session-persistence --max-budget-usd <task limit>
        --debug-file <replicate log dir>/harness-debug.log
@@ -261,8 +267,8 @@ What each part does:
 - **`--strict-mcp-config`** drops every MCP server, user ones included
   (probe 2).
 - **`disableAllHooks`** stops the copy's hooks (probe 3).
-- **The deny rule** stops the agent from writing project settings
-  mid-run, for example to widen its own read scope. A Write to
+- **The `.claude/**` deny rules** stop the agent from writing project
+  settings mid-run, for example to widen its own read scope. A Write to
   `.claude/settings.local.json` was denied. The Edit rule and
   `settings.json` follow the same pattern but were not tested
   separately. Agents also can't edit `.claude/**`, skills included;
@@ -270,6 +276,18 @@ What each part does:
 - **`Skill`** makes the condition's skills invocable, and user skills
   are not (verified). Without it, the A-vs-B comparison would measure
   almost nothing.
+- **Skill shell injection is off.** A skill can run shell commands as it
+  loads (`` !`command` `` lines). Claude Code checks them against
+  permission rules, not the tool list, and a skill's `allowed-tools`
+  frontmatter can pre-approve `Bash` commands. So without more, a
+  condition skill could run a shell even though `--tools` has none.
+  `disableSkillShellExecution` replaces each such command with a
+  placeholder (bundled and managed skills are exempt), and the `Bash`
+  deny rule aborts any that still reach a permission check, since deny
+  rules hold over `allowed-tools`. Both are documented, not probed: the
+  Skills probe's skill had no shell line. Until the planted-command
+  checks below pass, the no-shell guarantee does not cover skill
+  loading.
 - **Tool list and permission mode** confine file access to the copy,
   with no shell. Read and Write outside the copy were tested and denied;
   Edit, Glob and Grep outside it were not tested.
@@ -306,10 +324,18 @@ $0.01 at haiku-class rates):
 - **It must show:**
   - the CLAUDE.md code word;
   - a successful Skill call;
+  - a successful Skill call on a second canary skill whose `!` shell
+    line touches a marker and is pre-approved by that skill's
+    `allowed-tools`, returning the disabled-command placeholder in place
+    of the command's output, with the marker absent;
   - a denied Read outside the copy and a denied Write to `.claude/`;
   - an init event with no MCP server and no non-`@builtin` plugin.
 - **Its init event is the run's baseline**: the plugin list, the skill
   list (bundled skills plus the canary's), and the tool list.
+- **It proves the settings blob applied.** A blob that fails validation
+  is dropped whole, `disableAllHooks` and the deny rules included. The
+  denied Write to `.claude/` and the skill placeholder fail in that
+  case, so a key a given version rejects stops the run.
 - **If it fails, the run stops** before any replicate spends money.
   This is also the fast failure for unverified auth paths, OAuth
   included.
@@ -333,6 +359,9 @@ control for each plant. It must show:
 - the condition's CLAUDE.md loads, and a user CLAUDE.md does not;
 - an AGENTS.md-only copy loads AGENTS.md;
 - the condition's skill is invocable, and a user skill is not;
+- a condition skill's `!` shell line, pre-approved by its
+  `allowed-tools`, does not run, with a control (no
+  `disableSkillShellExecution`, no `Bash` deny) showing that it does;
 - no user or project hook or MCP server runs;
 - the init event has only allowed plugins, skills and tools;
 - an agent write inside the copy succeeds, and writes outside it or to
@@ -372,9 +401,13 @@ each replicate:
    probe files are injected only now, so the agent never saw them.
 4. **Run the probes** in the OS sandbox, one process group each, each
    with a timeout.
-5. **Collect artifacts.** The spec's built artifacts and the probe
+5. **Relaunch any probe that failed to start** on a fresh copy of the
+   condition without the agent's edits, to tell agent-caused launch
+   failures from environment ones (§8). That copy is deleted
+   afterwards.
+6. **Collect artifacts.** The spec's built artifacts and the probe
    output go into the run directory.
-6. **Delete the copy.**
+7. **Delete the copy.**
 
 Probes run in the replicate stage (SIFT-37). Grading (SIFT-39) reads the
 recorded results.
@@ -396,8 +429,9 @@ recorded results.
   refused at `--plan`; a judge-only spec still runs.
 - **Other platforms:** probes are refused.
 
-**Probe preflight.** Before any agent runs, the probes run once on the
-unmodified base copy in the sandbox. Each must execute, meaning it
+**Probe preflight.** Before any agent runs, each task's probes run once
+in the sandbox on an unmodified copy of each condition derived from that
+task's base revision. Each must execute, meaning it
 starts and finishes without a sandbox or environment error, and its
 pass or fail must match the spec's `base_expect`. Otherwise the run is
 refused. This catches a probe environment that would fail in every
@@ -435,14 +469,18 @@ states that every time.
 
 ### 4. Copies
 
-1. **Export the base revision once.** This is a new **writable** export
-   of the spec's base revision, reusing the snapshot export's blob
+1. **Export each distinct base revision once.** Tasks may name
+   different base revisions (§6). For each distinct one, Sift makes a
+   new **writable** export, reusing the snapshot export's blob
    listing: committed blobs only, symlinks and submodules skipped, no
    `.git`, so history can't leak removed text. File modes, including the
    executable bit, are kept. `source.Export` itself can't be used: it
    writes files `0o444`, drops modes, and exports only the inspected
-   commit.
-2. **Derive each condition** by removing whole files (§5).
+   commit. The SIFT-29 inventory runs on each export.
+2. **Derive each condition per base** by removing whole files (§5),
+   using that base's inventory. A task's replicates use only the
+   conditions derived from its own base revision, so a task never runs
+   against another task's source tree.
 3. **Strip harness configuration from every condition alike:**
    `.mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`
    and `.kiro/settings/`. This is **required**, not defense in depth:
@@ -565,9 +603,23 @@ It is a separate story once the core loop has produced results.
   invalidates the grades. On Kiro, the
   reported model is only the requested one, so there the spec check is
   the guard.
+- **The current adapter can't supply the judge's primary model.** The
+  Claude Code adapter requests result-only `--output-format json`,
+  which has no init event, and sets `Meta.Model` to every `modelUsage`
+  key joined with commas (`internal/harness/claudecode/claudecode.go`).
+  Comparing that string would miss a self-judging run whenever an
+  auxiliary model is listed. So SIFT-39 adds a separate
+  `Meta.PrimaryModel` field, which the Claude Code adapter fills from
+  the init event, for example by reading `stream-json` for judge calls.
+  That mechanism, together with structured output, is checked live in
+  SIFT-39. `Meta.Model` stays as it is for audits. If any Claude Code
+  judge call returns an empty `PrimaryModel`, the grading step aborts
+  and no grades are written.
 - The judge runs through the existing read-only `harness.Run`, with
-  structured output and strict decoding. Its isolation is already
-  verified (ADR 0002, ADR 0005).
+  structured output and strict decoding, plus the metadata extension
+  above. Its isolation is verified for the current `json` path
+  (ADR 0002, ADR 0005); a `stream-json` judge path must pass the audit
+  conformance suite too (SIFT-39).
 
 **What the judge sees.** A blinded bundle with:
 
@@ -627,10 +679,18 @@ or significance language, and the report states the sample size.
 - **Invalid,** excluded:
   - infrastructure errors: the harness failed to start, authentication
     failed, or an API error occurred;
-  - a probe that could not start: a sandbox denial at launch, or a
-    missing interpreter or tool. A probe that starts and fails, for
-    example because the agent broke the build, is a probe failure and
-    scores accordingly;
+  - a probe that could not start for a reason outside the agent's
+    edits. When a probe fails to launch (a sandbox denial at launch, or
+    a missing interpreter or tool), Sift relaunches it once, in the same
+    sandbox, on a fresh copy of the replicate's own condition, without
+    the agent's edits, prepared as in §3 (probe-owned files restored,
+    hidden files injected). If it starts there, the failure is
+    attributed to the agent's edits, for example a rewritten shebang
+    naming a missing interpreter, and it counts as a probe failure.
+    Only if it also fails to start there is the replicate invalid. Both
+    launch attempts are recorded in the manifest. A probe that starts
+    and fails, for example because the agent broke the build, is a
+    probe failure and scores accordingly;
   - isolation breaches (§2, SIFT-38).
 - **Not run,** excluded: the budget guard refused it before it started.
 
@@ -638,7 +698,8 @@ or significance language, and the report states the sample size.
 spend stop after the process started is "failed".
 
 **Comparisons.** The spec's `compare` is a list of pairs (L, S), where
-L's file set must strictly contain S's. `--plan` validates this. The
+L's file set must strictly contain S's on every task's base.
+`--plan` validates this. The
 default list is `[A, B]` (skills and rules) and `[B, C]` (nested
 instructions and domain docs). `margin` is the spec's `min_margin`
 (default 2 rubric points).
@@ -743,6 +804,8 @@ Code changes required (assigned to tickets):
   (§4, SIFT-36).
 - **Write a new task-mode conformance suite.** The current one is
   audit-only (SIFT-37).
+- **Expose the judge's primary model** as `Meta.PrimaryModel` from the
+  Claude Code adapter (§7, SIFT-39).
 
 Not carried over: fixtures, answer keys, matching rules and `audit.Run`.
 
@@ -751,7 +814,9 @@ Not carried over: fixtures, answer keys, matching rules and `audit.Run`.
 **Enforced by the harness** (Claude Code 2.1.339, verified live with
 API-key auth only):
 
-- file tools and skills only, with no shell or web;
+- file tools and skills only, with no shell or web tool (shell lines
+  run by skills as they load are blocked by documented settings, not
+  yet verified: see below);
 - writes and reads confined to the copy, and no writes to `.claude/**`;
 - the condition's CLAUDE.md loaded and its skills invocable;
 - the user's CLAUDE.md, skills, hooks, marketplace plugins and MCP
@@ -780,6 +845,8 @@ API-key auth only):
 - **Builtin plugins vary by account or home state.** They are recorded
   and must match the canary.
 - **Managed settings and hooks still apply.**
+- **Bundled and managed skills are exempt** from
+  `disableSkillShellExecution`. The `Bash` deny rule still covers them.
 - **Probes can read user-readable files and reach Mach services.**
 - **Unverified:**
   - Kiro task mode;
@@ -787,6 +854,7 @@ API-key auth only):
   - the Unix-socket denial;
   - any OAuth session, claude.ai connectors included;
   - `@`-imports;
+  - that skill-load shell lines (`` !`command` ``) are blocked;
   - that the auto-memory switch prevents writes.
 
 These limits go in every ablation manifest (`policy.unenforced`) and
@@ -807,13 +875,15 @@ scorecard.
   - **SIFT-35:** comparisons list, `--allow-exec`, probe environment and
     files, `base_expect`, judge settings, new rates, refusing probes off
     macOS.
-  - **SIFT-36:** writable export, required config stripping, auto-load
-    rules, dangling references. It no longer needs SIFT-30.
+  - **SIFT-36:** writable export and inventory per task base revision,
+    required config stripping, auto-load rules, dangling references.
+    It no longer needs SIFT-30.
   - **SIFT-37:** `TaskRunner` for Claude Code only, the canary, the
-    probe lifecycle and preflight, the guard and `proc` moves, the
-    task-mode conformance suite.
+    probe lifecycle, launch-failure relaunch and preflight, the guard
+    and `proc` moves, the task-mode conformance suite.
   - **SIFT-38:** Claude Code transcripts only, and evaluation of the
     replicate checks. It runs before grading.
-  - **SIFT-39:** grades the recorded probe results; judge rules. It now
+  - **SIFT-39:** grades the recorded probe results; judge rules; the
+    `Meta.PrimaryModel` adapter extension. It now
     also waits on SIFT-38, because validity comes from the access audit.
   - **SIFT-40:** the rule above, and the scorecard caveats.
