@@ -15,6 +15,7 @@ sift audit <path>
   ├─ create run dir (outside repo), archive agent definitions
   ├─ export read-only snapshot ──── <run>/source, digest, diff
   │
+  ├─ inventory ─────────── code ─── artifacts/instruction-inventory.json
   ├─ discovery ─────────── agent ── artifacts/discovery.json
   ├─ plan ──────────────── code ─── artifacts/review-plan.json
   ├─ review-architecture ─ agent ┐
@@ -32,8 +33,10 @@ The task graph is fixed in code (`internal/audit`). `Needs` dependencies
 must succeed, and a task whose `Needs` didn't succeed is skipped. `After`
 dependencies only order execution. Validation runs after the reviewers
 whatever their outcome, so one failed reviewer still leaves the other's
-findings validated. Inside validation, each finding's Pruv execution runs
-through the same scheduler, under the same `max_parallel_agents` limit;
+findings validated. The inventory needs nothing; discovery runs after
+it, whatever its outcome, so no agent works in the snapshot while it is
+read. Inside validation, each finding's Pruv execution runs through the
+same scheduler, under the same `max_parallel_agents` limit;
 each decision is saved as soon as it is made. The report always runs.
 
 ```text
@@ -71,6 +74,7 @@ The audit run is only read. A verify run's task graph is
 | `internal/contract` | Versioned artifact types, strict decoding, validation. The single source of truth |
 | `internal/schema` | JSON Schema generation from contract types (for harness and `schemas/`), and validation for harnesses without native schema support |
 | `internal/source` | Git inspection, snapshot export and file count, dirty-tree policy, repository fingerprint |
+| `internal/inventory` | The instruction inventory: the known-location table, the domain-document rule, and the deterministic walk of the snapshot |
 | `internal/cost` | Pure pre-run cost model shared by audit, verify, and benchmark: estimate, budget check, display lines labelled with the caller's budget setting (ADR 0007) |
 | `internal/storage` | Run directories, atomic artifact writes, run lookup (latest audit run, the verify runs of an audit) |
 | `internal/agent` | Agent definition loading (embedded `agents/*.md` or override dir) |
@@ -100,6 +104,7 @@ enforces the JSON Schema.
 | Contract | Type | File |
 |---|---|---|
 | Audit manifest | `Manifest` | `manifest.json` |
+| Instruction inventory | `InstructionInventory` of `InstructionFile`, with `InstructionTotal` per kind and `InventorySkip` per skipped symlink or submodule | `artifacts/instruction-inventory.json` |
 | System discovery context | `Discovery` (wraps the agent's `DiscoveryReport`) | `artifacts/discovery.json` |
 | Review plan | `ReviewPlan` | `artifacts/review-plan.json` |
 | Reviewer output | `Review` (wraps `ReviewReport`) | `artifacts/review-<agent>.json` |
@@ -129,6 +134,55 @@ stored.
 
 Published JSON Schemas live in `schemas/`, generated from the Go types (`make
 schemas`). A test fails if they drift.
+
+## Instruction inventory
+
+The `inventory` task lists the snapshot's agent-facing files in code, so
+later stages work from a fixed list rather than whatever an agent finds.
+It reads the snapshot as data; audit agents still never load these files
+as instructions (ADR 0002, ADR 0005).
+
+| Pattern (first match wins) | Kind | Auto-loaded |
+|---|---|---|
+| `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `GEMINI.md` | `root_instructions` | yes |
+| `**/AGENTS.md`, `**/CLAUDE.md`, `**/GEMINI.md` | `nested_instructions` | yes |
+| `.claude/skills/**/SKILL.md`, `.claude/commands/**`, `.claude/agents/**` | `skill` | no, opened on demand |
+| `.cursorrules`, `.cursor/rules/**`, `.kiro/steering/**`, `.github/copilot-instructions.md`, `.windsurfrules` | `rule` | yes |
+| `docs/**/*.md`, `*.markdown`, `*.mdx` that pass the domain-document rule | `domain_doc` | no, opened on demand |
+
+The table is `inventory.Locations`. **Domain-document rule:** a Markdown
+file under the root `docs/` is an architecture, design, spec, or ADR
+document when its path below `docs/` (directory names and the file name
+without extension) or its title (the first `# ` heading outside a fenced
+code block) contains one of the words architecture, architectural, design,
+designs, spec, specs, specification, specifications, adr, adrs, decision,
+decisions. Words are runs of letters and digits, compared case-insensitively.
+
+Per file the inventory records the path, kind, matched pattern, whether it
+is auto-loaded, its size, and for text its lines and approximate tokens
+(`ceil(bytes / 4)`, recorded as `token_estimator`). A file over
+`max_file_bytes` (1 MiB) is recorded as `oversized` without being opened;
+one with a NUL byte or invalid UTF-8 is recorded as `binary` and not
+counted. A document whose path does not mark it is left out when its title
+can't be read for either reason. Totals are kept per kind and count each
+path, so a file reached through an in-snapshot symlink counts twice.
+
+Snapshot export drops symlinks and submodules
+(`repository.skipped_paths`), so a common `CLAUDE.md -> AGENTS.md` link
+is absent from the snapshot. The inventory reports each dropped path that
+could hide agent-facing files (it matches a location, or could be a
+directory on the way to or inside a root-anchored one such as
+`.claude/skills`) as skipped, `symlink_not_exported` or
+`submodule_not_exported`, with a run warning. Export never creates
+symlinks, so the remaining reasons are defensive, for snapshots made
+otherwise: a symlink in the snapshot is never followed into a directory
+(`symlink_directory`), and one that resolves outside the snapshot or
+nowhere is skipped the same way.
+
+The output is sorted and carries no timestamps. For the same snapshot
+digest and the same `repository.skipped_paths` (the digest covers only
+exported files) it is identical byte for byte, apart from `run_id`. An
+empty inventory is a valid result and is still written.
 
 ## Finding lifecycle
 

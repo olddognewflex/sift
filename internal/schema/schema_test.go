@@ -76,6 +76,9 @@ var published = map[string]func() ([]byte, error){
 	"report-metadata.schema.json":      func() ([]byte, error) { return schema.For[contract.ReportMeta]("Sift report metadata") },
 	"verification.schema.json":         func() ([]byte, error) { return schema.For[contract.VerificationSet]("Sift verification outcomes") },
 	"export-index.schema.json":         func() ([]byte, error) { return schema.For[contract.ExportIndex]("Sift export index") },
+	"instruction-inventory.schema.json": func() ([]byte, error) {
+		return schema.For[contract.InstructionInventory]("Sift instruction inventory")
+	},
 }
 
 // TestPublishedSchemasUpToDate keeps schemas/ in sync with the Go types.

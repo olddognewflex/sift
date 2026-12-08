@@ -35,6 +35,10 @@ const (
 	ExecutionsDir   = "executions"
 	ReviewFilePattn = "artifacts/review-%s.json"
 
+	// InstructionInventoryFile lists the snapshot's agent-facing files
+	// (contract.InstructionInventory).
+	InstructionInventoryFile = "artifacts/instruction-inventory.json"
+
 	// VerificationFile holds a verify run's outcomes (ADR 0006).
 	VerificationFile = "artifacts/verification.json"
 
