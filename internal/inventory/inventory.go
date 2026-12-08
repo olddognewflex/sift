@@ -123,12 +123,17 @@ func build(root string, opts Options) (contract.InstructionInventory, []string, 
 	var warnings []string
 	skip := func(rel string, reason contract.InventorySkipReason) {
 		inv.Skipped = append(inv.Skipped, contract.InventorySkip{Path: rel, Reason: reason})
-		warnings = append(warnings, fmt.Sprintf("instruction inventory skipped %s: %s", rel, reason))
+		// Quoted: the path comes from the audited repository and reaches
+		// the terminal and `sift status`.
+		warnings = append(warnings, fmt.Sprintf("instruction inventory skipped %q: %s", rel, reason))
 	}
 	for _, s := range opts.ExportSkipped {
 		for suffix, reason := range notExported {
 			// Export reports unsafe paths unchecked; they can't be recorded.
-			if rel, ok := strings.CutSuffix(s, suffix); ok && contract.ValidRelPath(rel) && Relevant(rel) {
+			rel, ok := strings.CutSuffix(s, suffix)
+			// Untracked nested repositories are listed with a trailing slash.
+			rel = strings.TrimSuffix(rel, "/")
+			if ok && contract.ValidRelPath(rel) && Relevant(rel) {
 				skip(rel, reason)
 			}
 		}
@@ -285,6 +290,10 @@ func glob(pat, segs []string) bool {
 		return len(segs) == 0
 	}
 	if pat[0] == "**" {
+		if len(pat) == 1 {
+			// A trailing ** matches what is inside, not the directory.
+			return len(segs) > 0
+		}
 		for i := 0; i <= len(segs); i++ {
 			if glob(pat[1:], segs[i:]) {
 				return true

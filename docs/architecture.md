@@ -104,7 +104,7 @@ enforces the JSON Schema.
 | Contract | Type | File |
 |---|---|---|
 | Audit manifest | `Manifest` | `manifest.json` |
-| Instruction inventory | `InstructionInventory` of `InstructionFile`, with `InstructionTotal` per kind and `InventorySkip` per skipped symlink | `artifacts/instruction-inventory.json` |
+| Instruction inventory | `InstructionInventory` of `InstructionFile`, with `InstructionTotal` per kind and `InventorySkip` per skipped symlink or submodule | `artifacts/instruction-inventory.json` |
 | System discovery context | `Discovery` (wraps the agent's `DiscoveryReport`) | `artifacts/discovery.json` |
 | Review plan | `ReviewPlan` | `artifacts/review-plan.json` |
 | Reviewer output | `Review` (wraps `ReviewReport`) | `artifacts/review-<agent>.json` |

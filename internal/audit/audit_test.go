@@ -243,7 +243,7 @@ func TestAuditInventoriesInstructionFiles(t *testing.T) {
 	if want := []contract.InventorySkip{{Path: "AGENTS.md", Reason: contract.SkipSymlinkNotExported}}; !slices.Equal(inv.Skipped, want) {
 		t.Errorf("skipped = %+v", inv.Skipped)
 	}
-	if !slices.ContainsFunc(res.Manifest.Warnings, func(w string) bool { return strings.Contains(w, "AGENTS.md: symlink_not_exported") }) {
+	if !slices.ContainsFunc(res.Manifest.Warnings, func(w string) bool { return strings.Contains(w, `"AGENTS.md": symlink_not_exported`) }) {
 		t.Errorf("no warning for the unexported symlink: %v", res.Manifest.Warnings)
 	}
 	if task := res.Manifest.Task("inventory"); !slices.Equal(task.Artifacts, []string{storage.InstructionInventoryFile}) {

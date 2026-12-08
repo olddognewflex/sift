@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -257,7 +258,8 @@ func TestSymlinks(t *testing.T) {
 		// What snapshot export reports for symlinks it dropped.
 		ExportSkipped: []string{
 			"GEMINI.md (symlink)", "vendor/x (symlink)", "lib (submodule)", "docs/specs (symlink)",
-			".claude/skills/shared (submodule)", "x.md (unsafe path)",
+			".claude/skills/shared (submodule)", "x.md (unsafe path)", ".claude/skills/cloned/ (submodule)",
+			"docs/x\nwarning: forged (symlink)",
 			"a\\b/CLAUDE.md (symlink)", // unsafe path: export doesn't check symlink paths
 		},
 	})
@@ -266,12 +268,14 @@ func TestSymlinks(t *testing.T) {
 	}
 	wantSkipped := []contract.InventorySkip{
 		{Path: ".claude/skills", Reason: contract.SkipSymlinkOutside},
+		{Path: ".claude/skills/cloned", Reason: contract.SkipSubmoduleNotExported},
 		{Path: ".claude/skills/shared", Reason: contract.SkipSubmoduleNotExported},
 		{Path: ".cursor/rules", Reason: contract.SkipSymlinkDirectory},
 		{Path: ".kiro/steering/gone.md", Reason: contract.SkipSymlinkBroken},
 		{Path: "CLAUDE.md", Reason: contract.SkipSymlinkOutside},
 		{Path: "GEMINI.md", Reason: contract.SkipSymlinkNotExported},
 		{Path: "docs/specs", Reason: contract.SkipSymlinkNotExported},
+		{Path: "docs/x\nwarning: forged", Reason: contract.SkipSymlinkNotExported},
 		{Path: "pkg/CLAUDE.md", Reason: contract.SkipSymlinkBroken},
 	}
 	if !slices.Equal(inv.Skipped, wantSkipped) {
@@ -280,8 +284,13 @@ func TestSymlinks(t *testing.T) {
 	if len(warnings) != len(wantSkipped) {
 		t.Errorf("warnings = %v, want one per skipped symlink", warnings)
 	}
+	for _, w := range warnings {
+		if strings.ContainsAny(w, "\n\x1b") {
+			t.Errorf("warning carries a raw control character: %q", w)
+		}
+	}
 	for _, s := range wantSkipped {
-		if !slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, s.Path+": "+string(s.Reason)) }) {
+		if !slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, strconv.Quote(s.Path)+": "+string(s.Reason)) }) {
 			t.Errorf("no warning for %s in %v", s.Path, warnings)
 		}
 	}
@@ -396,6 +405,14 @@ func TestDomainDocRule(t *testing.T) {
 	for in, want := range titles {
 		if got := inventory.Title([]byte(in)); got != want {
 			t.Errorf("Title(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTrailingDoubleStarNeedsASegment(t *testing.T) {
+	for rel, want := range map[string]bool{".claude/commands": false, ".claude/commands/x.md": true, ".kiro/steering": false} {
+		if _, got := inventory.Match(rel); got != want {
+			t.Errorf("Match(%q) = %t", rel, got)
 		}
 	}
 }
