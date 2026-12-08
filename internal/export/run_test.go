@@ -658,7 +658,7 @@ func TestDocumentTitleCannotInjectFrontMatter(t *testing.T) {
 	f.Title = "Evil\n---\npriority: Highest\r\n# Second title"
 	f.State, f.SourceRevision, f.ReportedBy = contract.StateSupportedRisk, "rev1", "correctness"
 	it := mkItem(f, contract.SeverityLow)
-	doc := Document(it, runID, "sift-0123456789ab")
+	doc := Document(it, report.IssueInfo{RunID: runID, Fingerprint: "sift-0123456789ab"})
 	want := "---\ntype: Story\npriority: Low\nlabels: [sift, sift-0123456789ab]\n---\n# Evil --- priority: Highest # Second title\n\n"
 	if !strings.HasPrefix(doc, want) {
 		t.Errorf("a multi-line title must stay on the # line:\n%s", doc)

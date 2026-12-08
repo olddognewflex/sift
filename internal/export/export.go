@@ -170,6 +170,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if (len(opts.Record) > 0 || opts.RetryPending) && target != contract.ExportTkt {
 		return Result{}, fmt.Errorf("--record and --retry-pending apply only to the tkt target, and this export goes to %s; nothing was exported", target)
 	}
+	// Read the remote before taking the lock, so git never runs under it.
+	lk := newLinks(ctx, data.Manifest.Repository)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 
 	// Check every finding ID before writing anything. IDs are only
 	// required to be non-blank, so a crafted run could otherwise name a
@@ -235,7 +240,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	j := &job{opts: opts, run: run, root: root, index: index, items: items, fps: fps, now: now, log: log, res: Result{Target: target}}
+	j := &job{opts: opts, run: run, root: root, index: index, items: items, fps: fps, links: lk, now: now, log: log, res: Result{Target: target}}
 	if target == contract.ExportTkt {
 		return j.tkt(ctx, repo)
 	}
@@ -252,6 +257,7 @@ type job struct {
 	index *contract.ExportIndex
 	items []report.Item
 	fps   []string
+	links links
 	now   func() time.Time
 	log   io.Writer
 	res   Result
@@ -295,7 +301,7 @@ func (j *job) markdown(ctx context.Context, files []string) (Result, error) {
 			break
 		}
 		fp, rel := j.fps[i], files[i]
-		doc := []byte(Document(it, run.ID, fp))
+		doc := []byte(Document(it, j.links.info(it, run.ID, fp)))
 		old, err := root.ReadFile(filepath.FromSlash(rel))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			stopped = fmt.Errorf("read %s: %w", rel, err)
@@ -409,15 +415,15 @@ func upsert(entries []contract.ExportEntry, e contract.ExportEntry) []contract.E
 
 // Document renders a finding as a `tkt apply` document: front matter, a #
 // title line, then the issue body.
-func Document(it report.Item, runID, fingerprint string) string {
+func Document(it report.Item, info report.IssueInfo) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "type: %s\n", issueType(it.State))
 	fmt.Fprintf(&b, "priority: %s\n", priority(it.Severity))
-	fmt.Fprintf(&b, "labels: [sift, %s]\n", fingerprint)
+	fmt.Fprintf(&b, "labels: [sift, %s]\n", info.Fingerprint)
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "# %s\n\n", strings.Join(strings.Fields(it.Title), " "))
-	b.WriteString(report.IssueBody(it, report.IssueInfo{RunID: runID, Fingerprint: fingerprint}))
+	b.WriteString(report.IssueBody(it, info))
 	return b.String()
 }
 

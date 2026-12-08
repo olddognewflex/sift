@@ -59,7 +59,7 @@ func TestIssueBodySections(t *testing.T) {
 			t.Errorf("body missing %q:\n%s", w, body)
 		}
 	}
-	// No URLs until links to the git remote are added.
+	// Without LocationURL, nothing is linked.
 	if strings.Contains(body, "http") {
 		t.Errorf("body contains a URL:\n%s", body)
 	}
@@ -128,5 +128,37 @@ func TestCodeSpan(t *testing.T) {
 		if got := codeSpan(in); got != want {
 			t.Errorf("codeSpan(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// LocationURL links locations and source evidence; a nil func or "" for
+// a location keeps the plain code span.
+func TestIssueBodyLocationLinks(t *testing.T) {
+	info := issueInfo
+	info.LocationURL = func(l contract.Location) string {
+		if l.Path == "gone.go" {
+			return ""
+		}
+		return "https://h.io/" + l.Path
+	}
+	body := IssueBody(fullItem(), info)
+	for _, w := range []string{
+		"- [`stats.go:6`](https://h.io/stats.go)\n",
+		"- `gone.go:3-5` (location check missing_file:",
+		"1. [`stats.go:6`](https://h.io/stats.go) (verified): the code\n",
+	} {
+		if !strings.Contains(body, w) {
+			t.Errorf("body missing %q:\n%s", w, body)
+		}
+	}
+	it := fullItem()
+	it.Locations = []contract.Location{{Path: "a]`b.go", StartLine: 2, EndLine: 4}}
+	it.LocationChecks = nil
+	body = IssueBody(it, info)
+	if w := "- [``a]`b.go:2-4``](https://h.io/a]`b.go)\n"; !strings.Contains(body, w) {
+		t.Errorf("body missing %q:\n%s", w, body)
+	}
+	if body := IssueBody(it, issueInfo); !strings.Contains(body, "- ``a]`b.go:2-4``\n") {
+		t.Errorf("nil LocationURL must keep the plain span:\n%s", body)
 	}
 }

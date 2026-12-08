@@ -146,7 +146,7 @@ func TestDocumentFrontMatter(t *testing.T) {
 	f.Title = "Max skips\nthe last element "
 	f.State, f.SourceRevision, f.ReportedBy = contract.StateSupportedRisk, "rev1", "correctness"
 	it := report.Item{Finding: f, Severity: contract.SeverityCritical, Confidence: contract.ConfidenceLow}
-	doc := Document(it, "run1", "sift-0123456789ab")
+	doc := Document(it, report.IssueInfo{RunID: "run1", Fingerprint: "sift-0123456789ab"})
 	// tkt apply reads `key: value` lines up to the closing ---, then takes
 	// the first # line as the summary.
 	want := "---\ntype: Story\npriority: Highest\nlabels: [sift, sift-0123456789ab]\n---\n# Max skips the last element\n\n**Supported risk** · critical severity · low confidence · correctness\n"
