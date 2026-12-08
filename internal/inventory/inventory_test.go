@@ -401,6 +401,17 @@ func TestDomainDocRule(t *testing.T) {
 		"#NoSpace\n":                      "",
 		"```\n# comment\n```\n# Real\r\n": "Real",
 		"~~~\n# comment\n~~~\n":           "",
+		// A shorter or different fence inside a block does not close it.
+		"````md\n```\n# Usage\n```\n````\n# Architecture\n": "Architecture",
+		"~~~\n```\n# Design\n~~~\n# Usage\n":                "Usage",
+		"```\n~~~\n# Inner\n```\n# Outer\n":                 "Outer",
+		// A closing fence may be longer, but carries no info string.
+		"```\n# a\n```` go\n# b\n`````\n# Real\n": "Real",
+		// Fences may be indented by up to three spaces.
+		"   ```\n# Inner\n   ```\n# Outer\n": "Outer",
+		"    ```\n# Real\n":                  "Real",
+		// A backtick in a backtick fence's info string is not a fence.
+		"``` a`b\n# Real\n": "Real",
 	}
 	for in, want := range titles {
 		if got := inventory.Title([]byte(in)); got != want {
