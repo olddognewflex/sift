@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -18,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olddognewflex/sift/internal/config"
 	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/harness"
 	"github.com/olddognewflex/sift/internal/report"
 	"github.com/olddognewflex/sift/internal/storage"
 	"github.com/olddognewflex/sift/internal/testutil"
@@ -613,6 +616,68 @@ func TestExportTktInterruptedDuringCreate(t *testing.T) {
 	}
 	if got := f.verbs(); !slices.Equal(got, []string{"cfg", "edit FAKE-1"}) {
 		t.Errorf("rerun tkt calls = %v", got)
+	}
+}
+
+// A tkt export of another run of the repository waits for the one in
+// progress; Ctrl-C while it waits exits 130 with nothing exported, and
+// exporting it again afterwards reuses the first one's ticket.
+func TestExportTktWaitingForOtherRunInterruptedExits130(t *testing.T) {
+	requireWrites(t)
+	e := newTktCLI(t)
+	f := fakeTkt(t)
+	e.configureTkt()
+	first, second := e.audited(), e.audited()
+	f.set("block", true, "")
+	type result struct {
+		code      int
+		out, errs string
+	}
+	done := make(chan result, 1)
+	go func() {
+		code, out, errs := e.sift("export", "--run", first.ID)
+		done <- result{code, out, errs}
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for _, err := os.Stat(filepath.Join(f.dir, "blocked")); err != nil; _, err = os.Stat(filepath.Join(f.dir, "blocked")) {
+		if time.Now().After(deadline) {
+			t.Fatal("tkt create never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer f.set("release", true, "") // never leave the first export blocked
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out bytes.Buffer
+	// Ctrl-C as soon as the second export says it is waiting.
+	errw := &cancellingWriter{marker: "waiting for another tkt export", cancel: cancel}
+	d := Deps{Stdout: &out, Stderr: errw, Version: "test", Stdin: strings.NewReader(""), Interactive: func() bool { return false },
+		NewHarness: func(config.Config) (harness.Harness, error) { return e.h, nil }, Now: e.now}
+	code := Execute(ctx, d, []string{"--config", e.cfgPath, "export", "--run", second.ID})
+	stdout, stderr := out.String(), errw.String()
+	if code != ExitInterrupted || !strings.Contains(stderr, "sift: waiting for another tkt export of "+repoPath(t, second)+" to finish") ||
+		!strings.Contains(stderr, "export interrupted before anything was written") || strings.Contains(stderr, "recorded in") {
+		t.Errorf("second export: %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(second.Path(storage.ExportIndexFile)); !os.IsNotExist(err) {
+		t.Errorf("the interrupted export wrote %s: %v", storage.ExportIndexFile, err)
+	}
+	if got := f.verbs(); !slices.Equal(got, []string{"cfg", "create", "cfg"}) {
+		t.Errorf("tkt calls = %v, want only the first export's create", got)
+	}
+	f.set("release", true, "")
+	if r := <-done; r.code != ExitOK || !strings.Contains(r.out, "1 created") {
+		t.Errorf("first export: %d\n%s\n%s", r.code, r.out, r.errs)
+	}
+	f.set("block", false, "")
+	f.set("release", false, "")
+	f.reset()
+	if code, out, errs := e.sift("export", "--run", second.ID); code != ExitOK || !strings.Contains(out, "0 created, 1 reused") {
+		t.Errorf("second export again: %d\n%s\n%s", code, out, errs)
+	}
+	if got := f.verbs(); slices.Contains(got, "create") {
+		t.Errorf("tkt calls = %v, want no create", got)
 	}
 }
 

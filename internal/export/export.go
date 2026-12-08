@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -215,6 +217,20 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 
+	// A writing tkt export takes the repository's export lock first, so
+	// no other tkt export of the repository from this runs directory
+	// changes its index while this one reads other runs' indexes
+	// (priorTickets) and files tickets.
+	if target == contract.ExportTkt && !opts.DryRun {
+		unlockRepo, err := acquireRepoLock(ctx, filepath.Dir(run.Dir), repo, func() {
+			fmt.Fprintf(log, "sift: waiting for another tkt export of %s to finish; press Ctrl-C to stop (nothing has been exported yet)\n", repo)
+		})
+		if err != nil {
+			return Result{}, err
+		}
+		defer unlockRepo()
+	}
+
 	// Every file operation below goes through root, so a symbolic link
 	// that leads out of the run (export/ itself, or a document) is
 	// refused instead of followed.
@@ -226,7 +242,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	// Hold the run's lock from reading the index until the updated index
 	// is in place, so concurrent exports cannot drop each other's entries.
 	// A dry run writes nothing and takes it shared, for a consistent view.
-	// Ctrl-C while waiting returns context.Canceled, with nothing written.
+	// Locks are always taken repository first, then run, so two exports
+	// cannot each hold one and wait for the other. Ctrl-C while waiting
+	// for either returns context.Canceled, with nothing written.
 	unlock, err := acquireLock(ctx, root, !opts.DryRun)
 	if err != nil {
 		return Result{}, err
@@ -380,6 +398,19 @@ var lockedHook func(*storage.Run)
 // lock_other.go). Tests replace it to exercise another platform's
 // behaviour.
 var acquireLock = lockRun
+
+// acquireRepoLock is lockRepo, the platform's repository export lock.
+// Tests replace it to show what happens without it.
+var acquireRepoLock = lockRepo
+
+// repoLockName is the name, in the runs directory, of the export lock
+// file of the repository at recorded path repo: a hash of the cleaned
+// path, so any path gives one safe file name and priorTickets' notion of
+// "the same repository" gives the same lock.
+func repoLockName(repo string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(repo)))
+	return ".export-" + hex.EncodeToString(sum[:]) + ".lock"
+}
 
 // noLock is the lock for platforms that cannot lock a run (lock_other.go),
 // here so its behaviour can be tested on every platform. A dry run needs

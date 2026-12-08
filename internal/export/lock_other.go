@@ -24,3 +24,9 @@ func WritesSupported() bool { return false }
 func lockRun(ctx context.Context, root *os.Root, exclusive bool) (func(), error) {
 	return noLock(runtime.GOOS)(ctx, root, exclusive)
 }
+
+// lockRepo on platforms without flock refuses, like a writing lockRun:
+// only writing tkt exports take it, and they cannot run here.
+func lockRepo(ctx context.Context, _, _ string, _ func()) (func(), error) {
+	return noLock(runtime.GOOS)(ctx, nil, true)
+}
