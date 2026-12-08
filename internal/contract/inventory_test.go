@@ -77,13 +77,14 @@ func TestInventoryValidation(t *testing.T) {
 		"auto_loaded wrong":   {func(i *InstructionInventory) { i.Files[1].AutoLoaded = true }, "auto_loaded"},
 		"binary counted":      {func(i *InstructionInventory) { i.Files[2].Lines = 1 }, "no line or token count"},
 		"oversized too small": {func(i *InstructionInventory) { i.Files[1].Bytes = 100 }, "does not exceed"},
-		"text too big":        {func(i *InstructionInventory) { i.MaxFileBytes = 7; i.Files[1].Bytes = 8 }, "exceeds max_file_bytes"},
+		"text too big":        {func(i *InstructionInventory) { i.Files[0].Bytes = 101; i.Totals[0].Bytes = 101 }, "files[0].bytes: 101 exceeds max_file_bytes"},
 		"negative":            {func(i *InstructionInventory) { i.Files[0].Bytes = -1 }, "negative"},
 		"totals missing kind": {func(i *InstructionInventory) { i.Totals = i.Totals[:4] }, "one per kind"},
 		"totals out of order": {func(i *InstructionInventory) { i.Totals[0], i.Totals[1] = i.Totals[1], i.Totals[0] }, "totals[0]"},
 		"totals wrong sum":    {func(i *InstructionInventory) { i.Totals[0].Lines = 3 }, "totals[0]"},
 		"bad skip reason":     {func(i *InstructionInventory) { i.Skipped[0].Reason = "other" }, "reason"},
-		"unsorted skipped":    {func(i *InstructionInventory) { i.Skipped[0], i.Skipped[1] = i.Skipped[1], i.Skipped[0] }, "skipped"},
+		"unsorted skipped":    {func(i *InstructionInventory) { i.Skipped[0], i.Skipped[1] = i.Skipped[1], i.Skipped[0] }, "skipped[1].path"},
+		"duplicate skipped":   {func(i *InstructionInventory) { i.Skipped[1].Path = i.Skipped[0].Path }, "duplicate"},
 	}
 	for name, c := range cases {
 		inv := validInventory()

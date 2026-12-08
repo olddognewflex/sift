@@ -33,9 +33,10 @@ The task graph is fixed in code (`internal/audit`). `Needs` dependencies
 must succeed, and a task whose `Needs` didn't succeed is skipped. `After`
 dependencies only order execution. Validation runs after the reviewers
 whatever their outcome, so one failed reviewer still leaves the other's
-findings validated. The inventory needs nothing and runs alongside
-discovery; the reviewers run after it, whatever its outcome. Inside validation, each finding's Pruv execution runs
-through the same scheduler, under the same `max_parallel_agents` limit;
+findings validated. The inventory needs nothing; discovery runs after
+it, whatever its outcome, so no agent works in the snapshot while it is
+read. Inside validation, each finding's Pruv execution runs through the
+same scheduler, under the same `max_parallel_agents` limit;
 each decision is saved as soon as it is made. The report always runs.
 
 ```text
@@ -163,10 +164,17 @@ is auto-loaded, its size, and for text its lines and approximate tokens
 `max_file_bytes` (1 MiB) is recorded as `oversized` without being opened;
 one with a NUL byte or invalid UTF-8 is recorded as `binary` and not
 counted. A document whose path does not mark it is left out when its title
-can't be read for either reason. Totals are kept per kind. Symlinks are
-never followed into directories; one that resolves outside the snapshot,
-or nowhere, is skipped and recorded with a run warning. (Snapshot export
-already drops symlinks, so this is defence in depth.) The output is sorted
+can't be read for either reason. Totals are kept per kind and count each
+path, so a file reached through an in-snapshot symlink counts twice.
+
+Snapshot export drops symlinks (`repository.skipped_paths`), so a common
+`CLAUDE.md -> AGENTS.md` link is absent from the snapshot. The inventory
+reports each dropped symlink that could hide agent-facing files (it
+matches a location, or is a directory on the way to a root-anchored one
+such as `.claude/skills`) as skipped, `symlink_not_exported`, with a run
+warning. Symlinks found in the snapshot itself are never followed into
+directories (`symlink_directory`), and one that resolves outside the
+snapshot or nowhere is skipped the same way. The output is sorted
 and carries no timestamps: for the same snapshot digest it is identical
 byte for byte, apart from `run_id`. An empty inventory is a valid result
 and is still written.

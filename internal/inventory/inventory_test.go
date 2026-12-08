@@ -87,9 +87,11 @@ var fixture = map[string]string{
 	"docs/Design/overview.mdx":        "# Overview\n",
 	"docs/guide.md":                   "# System Architecture\n",
 	// Decoys.
-	"README.md":                     "# Project\n",
-	"main.go":                       "package main\n",
-	"agents.md":                     "lowercase is not AGENTS.md\n",
+	"README.md": "# Project\n",
+	"main.go":   "package main\n",
+	// Not beside an AGENTS.md: case-insensitive filesystems (macOS)
+	// would make the two one file.
+	"lib/agents.md":                 "lowercase is not AGENTS.md\n",
 	".claude/settings.json":         "{}\n",
 	".claude/skills/deploy/ref.md":  "a skill's supporting file\n",
 	"docs/benchmark.md":             "# Benchmark\n",
@@ -248,12 +250,23 @@ func TestSymlinks(t *testing.T) {
 	link("../AGENTS.md", "web/CLAUDE.md")                    // inside, file
 	link("../docs/architecture.md", "notes/design.md")       // inside, but not a location
 	link(filepath.Join(root, "rules-src"), ".cursor/rules")  // inside, directory: not followed
+	link(outside, "vendor/lib")                              // outside, but cannot hide a location
 
-	inv, warnings := build(t, root, 0)
+	inv, warnings, err := inventory.Build(root, inventory.Options{
+		RunID: "run-1", SnapshotDigest: "sha256:abc",
+		// What snapshot export reports for symlinks it dropped.
+		ExportSkipped: []string{"GEMINI.md (symlink)", "vendor/x (symlink)", "lib (submodule)", "docs/specs (symlink)"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantSkipped := []contract.InventorySkip{
 		{Path: ".claude/skills", Reason: contract.SkipSymlinkOutside},
+		{Path: ".cursor/rules", Reason: contract.SkipSymlinkDirectory},
 		{Path: ".kiro/steering/gone.md", Reason: contract.SkipSymlinkBroken},
 		{Path: "CLAUDE.md", Reason: contract.SkipSymlinkOutside},
+		{Path: "GEMINI.md", Reason: contract.SkipSymlinkNotExported},
+		{Path: "docs/specs", Reason: contract.SkipSymlinkNotExported},
 		{Path: "pkg/CLAUDE.md", Reason: contract.SkipSymlinkBroken},
 	}
 	if !slices.Equal(inv.Skipped, wantSkipped) {
@@ -378,6 +391,20 @@ func TestDomainDocRule(t *testing.T) {
 	for in, want := range titles {
 		if got := inventory.Title([]byte(in)); got != want {
 			t.Errorf("Title(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRelevant(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"CLAUDE.md": true, "pkg/CLAUDE.md": true, ".cursorrules": true,
+		".claude": true, ".claude/skills": true, ".claude/skills/x": true,
+		".cursor/rules": true, ".kiro": true, "docs": true, "docs/adr": true,
+		".github": true, ".github/workflows": false,
+		"vendor": false, "vendor/lib": false, "pkg/sub": false, "notes/design.md": false,
+	} {
+		if got := inventory.Relevant(rel); got != want {
+			t.Errorf("Relevant(%q) = %t", rel, got)
 		}
 	}
 }

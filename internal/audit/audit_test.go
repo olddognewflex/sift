@@ -104,8 +104,8 @@ func TestAuditCompletes(t *testing.T) {
 	if len(inv.Files) != 0 || inv.SnapshotDigest != m.Repository.SnapshotDigest {
 		t.Errorf("inventory = %+v", inv)
 	}
-	if task := m.Task("review-correctness"); !reflect.DeepEqual(task.DependsOn, []string{"plan", "inventory"}) {
-		t.Errorf("reviewers must run after the inventory: depends_on = %v", task.DependsOn)
+	if task := m.Task("discovery"); !reflect.DeepEqual(task.DependsOn, []string{"inventory"}) {
+		t.Errorf("agents must start after the inventory: depends_on = %v", task.DependsOn)
 	}
 
 	// Candidates are preserved unmodified; final state lives in findings.json.
@@ -219,6 +219,12 @@ func TestAuditInventoriesInstructionFiles(t *testing.T) {
 		"go.mod": "module example.com/stats\n", "stats.go": testutil.StatsSource,
 		"CLAUDE.md": "# Rules\nRun go test.\n", "stats/CLAUDE.md": "nested\n",
 	})
+	// Snapshot export drops symlinks; the inventory still reports one.
+	if err := os.Symlink("CLAUDE.md", filepath.Join(e.repo, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, e.repo, "add", "-A")
+	testutil.Git(t, e.repo, "commit", "-q", "-m", "link")
 	res, err := e.run(t, context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +239,12 @@ func TestAuditInventoriesInstructionFiles(t *testing.T) {
 	if len(inv.Files) != 2 || inv.Files[0].Path != "CLAUDE.md" || inv.Files[0].Kind != contract.InstructionRoot ||
 		inv.Files[1].Path != "stats/CLAUDE.md" || inv.Files[1].Kind != contract.InstructionNested {
 		t.Errorf("files = %+v", inv.Files)
+	}
+	if want := []contract.InventorySkip{{Path: "AGENTS.md", Reason: contract.SkipSymlinkNotExported}}; !slices.Equal(inv.Skipped, want) {
+		t.Errorf("skipped = %+v", inv.Skipped)
+	}
+	if !slices.ContainsFunc(res.Manifest.Warnings, func(w string) bool { return strings.Contains(w, "AGENTS.md: symlink_not_exported") }) {
+		t.Errorf("no warning for the unexported symlink: %v", res.Manifest.Warnings)
 	}
 	if task := res.Manifest.Task("inventory"); !slices.Equal(task.Artifacts, []string{storage.InstructionInventoryFile}) {
 		t.Errorf("inventory artifacts = %v", task.Artifacts)

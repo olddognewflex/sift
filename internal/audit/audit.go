@@ -344,14 +344,15 @@ func (a *auditor) tasks() []Task {
 	cfg := a.opts.Config
 	tasks := []Task{
 		{ID: taskInventory, Run: a.runInventory},
-		{ID: taskDiscovery, Run: a.runDiscovery},
+		// The inventory reads the snapshot before any agent runs in it.
+		{ID: taskDiscovery, After: []string{taskInventory}, Run: a.runDiscovery},
 		{ID: taskPlan, Needs: []string{taskDiscovery}, Run: a.runPlan},
 	}
 	var reviews []string
 	for _, r := range cfg.Audit.Reviewers {
 		id := reviewTaskID(r)
 		reviews = append(reviews, id)
-		tasks = append(tasks, Task{ID: id, Needs: []string{taskPlan}, After: []string{taskInventory}, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
+		tasks = append(tasks, Task{ID: id, Needs: []string{taskPlan}, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
 	}
 	tasks = append(tasks, Task{ID: taskValidation, Needs: []string{taskPlan}, After: reviews, Run: a.runValidation})
 	return tasks
@@ -371,7 +372,8 @@ func (a *auditor) taskIDs() []string {
 // runInventory lists the snapshot's agent-facing files, in code. An empty
 // inventory is a valid result.
 func (a *auditor) runInventory(context.Context) error {
-	inv, warnings, err := inventory.Build(a.snapshot, inventory.Options{RunID: a.run.ID, SnapshotDigest: a.manifest().Repository.SnapshotDigest})
+	repo := a.manifest().Repository
+	inv, warnings, err := inventory.Build(a.snapshot, inventory.Options{RunID: a.run.ID, SnapshotDigest: repo.SnapshotDigest, ExportSkipped: repo.SkippedPaths})
 	if err != nil {
 		return err
 	}

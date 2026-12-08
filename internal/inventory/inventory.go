@@ -80,12 +80,24 @@ type Options struct {
 	SnapshotDigest string
 	// MaxFileBytes defaults to DefaultMaxFileBytes.
 	MaxFileBytes int64
+	// ExportSkipped is the snapshot export's skipped paths
+	// (manifest repository.skipped_paths, "path (why)"). Snapshot export
+	// drops symlinks, so a symlinked instruction file is only visible here.
+	ExportSkipped []string
 }
 
 // Build inventories the snapshot at root. The result is sorted and has no
 // timestamps, so for the same snapshot content and run ID it marshals to
 // identical bytes. Warnings describe skipped symlinks.
 func Build(root string, opts Options) (contract.InstructionInventory, []string, error) {
+	inv, warnings, err := build(root, opts)
+	if err != nil {
+		return inv, nil, fmt.Errorf("instruction inventory: %w", err)
+	}
+	return inv, warnings, nil
+}
+
+func build(root string, opts Options) (contract.InstructionInventory, []string, error) {
 	if opts.MaxFileBytes <= 0 {
 		opts.MaxFileBytes = DefaultMaxFileBytes
 	}
@@ -102,6 +114,15 @@ func Build(root string, opts Options) (contract.InstructionInventory, []string, 
 		return inv, nil, err
 	}
 	var warnings []string
+	skip := func(rel string, reason contract.InventorySkipReason) {
+		inv.Skipped = append(inv.Skipped, contract.InventorySkip{Path: rel, Reason: reason})
+		warnings = append(warnings, fmt.Sprintf("instruction inventory skipped %s: %s", rel, reason))
+	}
+	for _, s := range opts.ExportSkipped {
+		if rel, ok := strings.CutSuffix(s, " (symlink)"); ok && Relevant(rel) {
+			skip(rel, contract.SkipSymlinkNotExported)
+		}
+	}
 	err = filepath.WalkDir(realRoot, func(full string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -115,10 +136,12 @@ func Build(root string, opts Options) (contract.InstructionInventory, []string, 
 		var link string
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
+			if !Relevant(rel) {
+				return nil
+			}
 			resolved, reason := resolveLink(realRoot, full)
 			if reason != "" {
-				inv.Skipped = append(inv.Skipped, contract.InventorySkip{Path: rel, Reason: reason})
-				warnings = append(warnings, fmt.Sprintf("instruction inventory skipped %s: %s", rel, reason))
+				skip(rel, reason)
 				return nil
 			}
 			target, link = resolved, relSlash(realRoot, resolved)
@@ -144,8 +167,8 @@ func Build(root string, opts Options) (contract.InstructionInventory, []string, 
 	return inv, warnings, inv.Validate()
 }
 
-// resolveLink resolves a symlink. It never follows one to a directory: the
-// directory's own path is walked anyway if it lies in the snapshot.
+// resolveLink resolves a symlink to a file inside the snapshot. It never
+// follows one to a directory: the directory's own path is walked anyway.
 func resolveLink(root, full string) (string, contract.InventorySkipReason) {
 	resolved, err := filepath.EvalSymlinks(full)
 	if err != nil {
@@ -154,7 +177,43 @@ func resolveLink(root, full string) (string, contract.InventorySkipReason) {
 	if rel, err := filepath.Rel(root, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", contract.SkipSymlinkOutside
 	}
+	if fi, err := os.Stat(resolved); err == nil && fi.IsDir() {
+		return "", contract.SkipSymlinkDirectory
+	}
 	return resolved, ""
+}
+
+// Relevant reports whether a symlink at rel could hide agent-facing files:
+// it matches a location, or is a directory on the way to one. The
+// any-depth rows (`**/CLAUDE.md`) would make every directory relevant, so
+// only rows anchored at the root count for directories.
+func Relevant(rel string) bool {
+	if _, ok := Match(rel); ok {
+		return true
+	}
+	segs := strings.Split(rel, "/")
+	for _, l := range Locations {
+		pat := strings.Split(l.Pattern, "/")
+		if pat[0] != "**" && dirPrefix(pat, segs) {
+			return true
+		}
+	}
+	return false
+}
+
+// dirPrefix reports whether segs can be the leading directories of a path
+// that matches pat.
+func dirPrefix(pat, segs []string) bool {
+	switch {
+	case len(segs) == 0:
+		return len(pat) > 0
+	case len(pat) == 0:
+		return false
+	case pat[0] == "**":
+		return true
+	}
+	ok, err := path.Match(pat[0], segs[0])
+	return ok && err == nil && dirPrefix(pat[1:], segs[1:])
 }
 
 func relSlash(root, full string) string {
@@ -249,7 +308,7 @@ func hasDocWord(s string) bool {
 // heading ("# Title") outside fenced code blocks, or "".
 func Title(data []byte) string {
 	fenced := false
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(strings.TrimPrefix(string(data), "\uFEFF")) {
 		line = strings.TrimRight(line, "\r\n")
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			fenced = !fenced

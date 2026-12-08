@@ -2,8 +2,6 @@ package contract
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 )
 
 // KindInstructionInventory is the inventory of agent-facing instruction
@@ -55,12 +53,17 @@ func (InstructionContent) Enum() []string { return []string{"text", "binary", "o
 type InventorySkipReason string
 
 const (
-	SkipSymlinkOutside InventorySkipReason = "symlink_outside_snapshot"
-	SkipSymlinkBroken  InventorySkipReason = "broken_symlink"
+	// SkipSymlinkNotExported: snapshot export drops symlinks, so the file
+	// is absent from the snapshot (see repository.skipped_paths).
+	SkipSymlinkNotExported InventorySkipReason = "symlink_not_exported"
+	SkipSymlinkOutside     InventorySkipReason = "symlink_outside_snapshot"
+	SkipSymlinkBroken      InventorySkipReason = "broken_symlink"
+	// SkipSymlinkDirectory: symlinks to directories are never followed.
+	SkipSymlinkDirectory InventorySkipReason = "symlink_directory"
 )
 
 func (InventorySkipReason) Enum() []string {
-	return []string{"symlink_outside_snapshot", "broken_symlink"}
+	return []string{"symlink_not_exported", "symlink_outside_snapshot", "broken_symlink", "symlink_directory"}
 }
 
 // InstructionFile is one inventoried file.
@@ -169,10 +172,10 @@ func (inv InstructionInventory) Validate() error {
 		if !ValidRelPath(s.Path) {
 			p.add(fld+".path", "%q is not a clean relative path", s.Path)
 		}
+		if i > 0 && inv.Skipped[i-1].Path >= s.Path {
+			p.add(fld+".path", "%q is not sorted after %q, or is a duplicate", s.Path, inv.Skipped[i-1].Path)
+		}
 		checkEnum(&p, fld+".reason", s.Reason)
-	}
-	if !slices.IsSortedFunc(inv.Skipped, func(a, b InventorySkip) int { return strings.Compare(a.Path, b.Path) }) {
-		p.add("skipped", "not sorted by path")
 	}
 	return p.err()
 }
