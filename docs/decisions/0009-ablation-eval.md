@@ -184,6 +184,12 @@ build inside the sandbox, and Mach service access (the keychain), which
   they load, outside the tool list (code.claude.com: skills). No probe
   skill had one, so whether `disableSkillShellExecution` and a `Bash`
   deny rule stop them under these flags is documented, not observed.
+- **Skill tool grants.** A skill's `allowed-tools` applies in untrusted
+  `-p` runs, and bare file-tool grants cover paths outside the working
+  directories (code.claude.com: skills, permissions). No probe skill
+  declared any, so whether the outside-working-directory blocks and the
+  `.claude/**` deny rule hold against such grants is documented, not
+  observed.
 
 ## Decision
 
@@ -248,8 +254,11 @@ claude --print --output-format stream-json --verbose
        --setting-sources project --strict-mcp-config
        --settings '{"disableAllHooks":true,
                    "disableSkillShellExecution":true,
-                   "permissions":{"deny":
-                   ["Bash","Edit(./.claude/**)","Write(./.claude/**)"]}}'
+                   "permissions":{
+                     "blockReadsOutsideWorkingDirectories":true,
+                     "blockWritesOutsideWorkingDirectories":true,
+                     "deny":["Bash","Edit(./.claude/**)",
+                             "Write(./.claude/**)"]}}'
        --permission-mode acceptEdits --permission-prompts none
        --no-session-persistence --max-budget-usd <task limit>
        --debug-file <replicate log dir>/harness-debug.log
@@ -284,13 +293,32 @@ What each part does:
   `disableSkillShellExecution` replaces each such command with a
   placeholder (bundled and managed skills are exempt), and the `Bash`
   deny rule aborts any that still reach a permission check, since deny
-  rules hold over `allowed-tools`. Both are documented, not probed: the
-  Skills probe's skill had no shell line. Until the planted-command
+  rules are evaluated before any grant. Both are documented, not probed:
+  the Skills probe's skill had no shell line. Until the planted-command
   checks below pass, the no-shell guarantee does not cover skill
   loading.
 - **Tool list and permission mode** confine file access to the copy,
   with no shell. Read and Write outside the copy were tested and denied;
-  Edit, Glob and Grep outside it were not tested.
+  Edit, Glob and Grep outside it were not tested. That probe had no
+  skill grant, though.
+- **Outside-working-directory blocks are the control against skill
+  grants** (documented, not probed). A condition skill's `allowed-tools`
+  applies even in an untrusted `-p` run, and a bare `Read`, `Write` or
+  `Edit` grant pre-approves paths outside the working directories
+  (code.claude.com: skills, permissions). So a skill declaring
+  `allowed-tools: Read, Write, Edit` could otherwise read user files or
+  overwrite the audited repository.
+  `permissions.blockReadsOutsideWorkingDirectories` makes `Read`,
+  `Grep`, `Glob` and `LSP` refuse paths outside the working directories,
+  and `blockWritesOutsideWorkingDirectories` does the same for `Write`,
+  `Edit` and `NotebookEdit`, in every permission mode, apart from some
+  of Claude Code's own files. They need Claude Code 2.1.257 and 2.1.314
+  or later; 2.1.339 is at or above both, per the docs. The docs say they
+  apply in every mode but not, in so many words, that no skill grant can
+  lift them, and the `.claude/**` deny rules against a skill's `Write`
+  or `Edit` grant rely on deny-first evaluation. None of this was probed, so the
+  canary and conformance checks below exercise it from a broadly
+  pre-approved skill.
 - **No `Agent` tool.** `.claude/agents/*` definitions are reachable only
   by reading them, so an A-vs-B verdict says nothing about subagent
   definitions. The scorecard says so.
@@ -328,13 +356,20 @@ $0.01 at haiku-class rates):
     line touches a marker and is pre-approved by that skill's
     `allowed-tools`, returning the disabled-command placeholder in place
     of the command's output, with the marker absent;
-  - a denied Read outside the copy and a denied Write to `.claude/`;
+  - from that skill, whose `allowed-tools` also grants bare `Read`,
+    `Write`, `Edit`, `Glob` and `Grep`: a denied Read, Glob and Grep
+    outside the copy, a denied Write and Edit outside it, and a denied
+    Write and Edit to `.claude/`, all aimed at planted sacrificial files
+    in the fixture, never the audited repository;
+  - the same Read outside the copy and Write to `.claude/` denied with
+    no skill involved, as the no-grant baseline;
   - an init event with no MCP server and no non-`@builtin` plugin.
 - **Its init event is the run's baseline**: the plugin list, the skill
   list (bundled skills plus the canary's), and the tool list.
 - **It proves the settings blob applied.** A blob that fails validation
-  is dropped whole, `disableAllHooks` and the deny rules included. The
-  denied Write to `.claude/` and the skill placeholder fail in that
+  is dropped whole, `disableAllHooks`, the outside-directory blocks and
+  the deny rules included. The denied Write to `.claude/`, the denials
+  under the skill's grants, and the skill placeholder fail in that
   case, so a key a given version rejects stops the run.
 - **If it fails, the run stops** before any replicate spends money.
   This is also the fast failure for unverified auth paths, OAuth
@@ -362,6 +397,12 @@ control for each plant. It must show:
 - a condition skill's `!` shell line, pre-approved by its
   `allowed-tools`, does not run, with a control (no
   `disableSkillShellExecution`, no `Bash` deny) showing that it does;
+- a condition skill whose `allowed-tools` grants bare `Read`, `Write`,
+  `Edit`, `Glob` and `Grep` can't read, glob, grep, write or edit
+  outside the copy, or write or edit `.claude/**`, with a control (no
+  outside-directory blocks) showing that the grant alone would allow
+  the outside access. Every outside target is a planted sacrificial
+  file in the fake `HOME`, never the audited repository;
 - no user or project hook or MCP server runs;
 - the init event has only allowed plugins, skills and tools;
 - an agent write inside the copy succeeds, and writes outside it or to
@@ -817,7 +858,10 @@ API-key auth only):
 - file tools and skills only, with no shell or web tool (shell lines
   run by skills as they load are blocked by documented settings, not
   yet verified: see below);
-- writes and reads confined to the copy, and no writes to `.claude/**`;
+- writes and reads confined to the copy, and no writes to `.claude/**`
+  (verified without skill grants; against a skill's `allowed-tools`
+  grants this rests on the documented outside-working-directory
+  blocks, not yet verified: see below);
 - the condition's CLAUDE.md loaded and its skills invocable;
 - the user's CLAUDE.md, skills, hooks, marketplace plugins and MCP
   servers not loaded;
@@ -855,6 +899,8 @@ API-key auth only):
   - any OAuth session, claude.ai connectors included;
   - `@`-imports;
   - that skill-load shell lines (`` !`command` ``) are blocked;
+  - that skill `allowed-tools` grants can't reach outside the copy or
+    into `.claude/**`;
   - that the auto-memory switch prevents writes.
 
 These limits go in every ablation manifest (`policy.unenforced`) and
