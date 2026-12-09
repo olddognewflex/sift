@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/olddognewflex/sift/internal/contract"
@@ -46,6 +47,10 @@ const (
 	// ExportIndexFile records them (contract.ExportIndex).
 	ExportDir       = "export"
 	ExportIndexFile = "export/index.json"
+
+	// AblationSpecFile is an ablation run's frozen spec (ADR 0009): the
+	// user's bytes, hashed in the manifest's ablation section.
+	AblationSpecFile = "ablation/spec.yaml"
 )
 
 // ErrNoRuns is returned by Latest when the runs directory has no runs.
@@ -130,7 +135,8 @@ func (s Store) Latest() (*Run, error) {
 }
 
 // LatestAudit returns the most recent audit run, skipping verify runs
-// (ADR 0006) and runs whose manifest cannot be read.
+// (ADR 0006), ablation runs (ADR 0009) and runs whose manifest cannot be
+// read.
 func (s Store) LatestAudit() (*Run, error) {
 	ids, err := s.List()
 	if err != nil {
@@ -138,7 +144,7 @@ func (s Store) LatestAudit() (*Run, error) {
 	}
 	for _, id := range slices.Backward(ids) {
 		run := &Run{ID: id, Dir: filepath.Join(s.Root, id)}
-		if m, err := run.Manifest(); err == nil && m.Verifies == nil {
+		if m, err := run.Manifest(); err == nil && m.Verifies == nil && m.Ablation == nil {
 			return run, nil
 		}
 	}
@@ -161,6 +167,24 @@ func (s Store) VerifiersOf(id string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// CheckOutside creates the runs directory if needed and refuses it when
+// it lies inside the repository at repoRoot, so a run never writes to the
+// repository it reads.
+func (s Store) CheckOutside(repoRoot string) error {
+	if err := os.MkdirAll(s.Root, 0o755); err != nil {
+		return fmt.Errorf("create runs directory: %w", err)
+	}
+	repo, err1 := filepath.EvalSymlinks(repoRoot)
+	runs, err2 := filepath.EvalSymlinks(s.Root)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(repo, runs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("runs directory %s is inside the audited repository %s; set storage.runs_dir elsewhere so the run does not write to the repository", s.Root, repoRoot)
+	}
+	return nil
 }
 
 // Resolve opens id, or the latest run when id is empty.

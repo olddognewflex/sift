@@ -63,6 +63,9 @@ func Load(run *storage.Run) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
+	if m.Ablation != nil {
+		return nil, fmt.Errorf("run %s is an ablation run (ADR 0009); it has no findings or audit reports (see sift status --run %s)", run.ID, run.ID)
+	}
 	d := &Data{Manifest: *m}
 	optional := func(rel string, v contract.Validator) (bool, error) {
 		if !run.Exists(rel) {
