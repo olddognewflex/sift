@@ -76,7 +76,7 @@ cost:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := CostConfig{BudgetUSD: 0, ExpectedFindingsPerReviewer: 0, Rates: CostRates{DiscoveryUSD: 0.50, FileReviewUSD: 0.02, PruvCallUSD: 1.25}}
+	want := CostConfig{BudgetUSD: 0, ExpectedFindingsPerReviewer: 0, Rates: CostRates{DiscoveryUSD: 0.50, FileReviewUSD: 0.02, PruvCallUSD: 1.25, TaskRunUSD: 0.50, JudgeCallUSD: 0.20}}
 	if cfg.Cost != want {
 		t.Errorf("cost = %+v, want %+v", cfg.Cost, want)
 	}

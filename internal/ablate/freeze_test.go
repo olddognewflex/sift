@@ -10,30 +10,63 @@ import (
 
 	"github.com/olddognewflex/sift/internal/config"
 	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/source"
 	"github.com/olddognewflex/sift/internal/storage"
 	"github.com/olddognewflex/sift/internal/testutil"
 )
 
 var clock = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
-// start writes spec to a file and runs Start on a fixture repository.
-func start(t *testing.T, spec string, allowExec bool) (*Result, string, error) {
+// fakeCommit is the base revision in the spec fixtures; fixture replaces
+// it with the fixture repository's commit.
+const fakeCommit = "0123456789abcdef0123456789abcdef01234567"
+
+// instructionFiles is a repository with every inventory kind, so that A,
+// B and C keep different files.
+var instructionFiles = map[string]string{
+	"go.mod":                        "module example.com/x\n",
+	"AGENTS.md":                     "# Agents\n",
+	"internal/AGENTS.md":            "# Internal\n",
+	".claude/skills/fix/SKILL.md":   "# Fix\n",
+	".cursor/rules/style.md":        "# Style\n",
+	"docs/design/architecture.md":   "# Architecture\n",
+	"internal/x.go":                 "package x\n",
+	"docs/notes/meeting-minutes.md": "# Minutes\n",
+}
+
+// fixture writes spec, with fakeCommit replaced by the commit of a new
+// repository holding files, and returns Options for it (on macOS, so
+// probes are allowed).
+func fixture(t *testing.T, spec string, files map[string]string) (Options, string) {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "spec.yaml")
-	if err := os.WriteFile(path, []byte(spec), 0o644); err != nil {
+	repo := testutil.GitRepo(t, files)
+	st, err := source.Inspect(context.Background(), repo)
+	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Start(context.Background(), Options{
-		SpecPath: path, RepoPath: testutil.StatsRepo(t), Config: config.Default(),
-		Store: storage.Store{Root: filepath.Join(dir, "runs")}, AllowExec: allowExec,
-		SiftVersion: "test", Now: func() time.Time { return clock },
-	})
-	return res, path, err
+	dir := t.TempDir()
+	path := filepath.Join(dir, "spec.yaml")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(spec, fakeCommit, st.Commit)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return Options{
+		SpecPath: path, RepoPath: repo, Config: config.Default(),
+		Store: storage.Store{Root: filepath.Join(dir, "runs")}, AllowExec: true,
+		SiftVersion: "test", Now: func() time.Time { return clock }, GOOS: "darwin",
+	}, st.Commit
+}
+
+// start runs Start on spec in a fixture repository; path is the spec file.
+func start(t *testing.T, spec string, allowExec bool) (res *Result, path string, err error) {
+	t.Helper()
+	opts, _ := fixture(t, spec, instructionFiles)
+	opts.AllowExec = allowExec
+	res, err = Start(context.Background(), opts)
+	return res, opts.SpecPath, err
 }
 
 func TestStartFreezesBeforeAnythingRuns(t *testing.T) {
-	res, _, err := start(t, validSpec, true)
+	res, path, err := start(t, validSpec, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +78,14 @@ func TestStartFreezesBeforeAnythingRuns(t *testing.T) {
 	if a == nil || a.SpecPath != storage.AblationSpecFile || len(a.SpecSHA256) != 64 || !a.FrozenAt.Equal(clock) {
 		t.Fatalf("ablation section = %+v", a)
 	}
+	// Over the default $15 budget with the caps in the high end; with no
+	// Preflight the run proceeds unchecked.
+	if m.Cost == nil || m.Cost.Estimate.Kind != "ablation" || m.Cost.Approval != contract.ApprovalUnchecked {
+		t.Errorf("cost = %+v", m.Cost)
+	}
+	want, _ := os.ReadFile(path)
 	got, err := os.ReadFile(res.Run.Path(a.SpecPath))
-	if err != nil || string(got) != validSpec {
+	if err != nil || string(got) != string(want) {
 		t.Fatalf("frozen copy differs from the user's bytes: %v\n%s", err, got)
 	}
 	if fi, err := os.Stat(res.Run.Path(a.SpecPath)); err != nil || fi.Mode().Perm()&0o222 != 0 {
@@ -173,13 +212,10 @@ func TestStartRefusalsCreateNoRun(t *testing.T) {
 		})
 	}
 	t.Run("runs directory inside the repository", func(t *testing.T) {
-		repo := testutil.StatsRepo(t)
-		path := filepath.Join(t.TempDir(), "spec.yaml")
-		if err := os.WriteFile(path, []byte(validSpec), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		store := storage.Store{Root: filepath.Join(repo, "runs")}
-		_, err := Start(context.Background(), Options{SpecPath: path, RepoPath: repo, Config: config.Default(), Store: store, AllowExec: true})
+		opts, _ := fixture(t, validSpec, instructionFiles)
+		store := storage.Store{Root: filepath.Join(opts.RepoPath, "runs")}
+		opts.Store = store
+		_, err := Start(context.Background(), opts)
 		if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
 			t.Fatalf("Start = %v", err)
 		}

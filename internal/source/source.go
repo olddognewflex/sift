@@ -170,6 +170,30 @@ func Export(ctx context.Context, st State, policy contract.DirtyPolicy, dest str
 	return snap, nil
 }
 
+// ExportRevision writes the committed blobs of revision into dest, which
+// must not exist yet, read-only, exactly as Export does for a clean
+// commit (no .git, symlinks and submodules skipped).
+//
+// It is the minimal, temporary export `sift ablate --plan` needs to
+// inventory a task's base revision. Condition copies need a writable,
+// mode-preserving export (ADR 0009 §4); SIFT-36 extends this function
+// into that, so do not build copies on it as it is. revision must name a
+// commit (a tree or rev:path is refused). On error, dest may be partly
+// written; the caller removes it.
+func ExportRevision(ctx context.Context, root, revision, dest string) (Snapshot, error) {
+	if revision == "" || strings.HasPrefix(revision, "-") {
+		return Snapshot{}, fmt.Errorf("invalid revision %q", revision)
+	}
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		return Snapshot{}, fmt.Errorf("create export directory: %w", err)
+	}
+	w := &writer{dest: dest, sums: map[string]string{}, dirs: map[string]bool{}}
+	if err := w.exportCommit(ctx, root, revision+"^{commit}"); err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Files: len(w.sums), Digest: w.digest(), Skipped: w.skipped}, nil
+}
+
 // CountFiles returns how many files Export would write for st under
 // policy, without writing anything. It lists and filters paths exactly as
 // Export does (symlinks, submodules, unsafe paths, and paths sharing one

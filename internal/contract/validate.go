@@ -517,9 +517,18 @@ var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func (c RunCost) validate(p *problems, field string) {
 	e, a := c.Estimate, c.Actual
 	switch e.Kind {
-	case "audit", "verify", "total":
+	case "audit", "verify", "total", "ablation":
 	default:
-		p.add(field+".estimate.kind", "%q is not one of [audit verify total]", e.Kind)
+		p.add(field+".estimate.kind", "%q is not one of [audit verify total ablation]", e.Kind)
+	}
+	if (e.Kind == "ablation") != (e.Ablation != nil) {
+		p.add(field+".estimate.ablation", "is required for, and only for, kind ablation")
+	}
+	if x := e.Ablation; x != nil {
+		if min(x.Tasks, x.Conditions, x.Replicates, x.TaskRuns, x.JudgeCalls) < 0 ||
+			min(x.CanaryUSD, x.TasksLowUSD, x.TasksHighUSD, x.JudgeLowUSD, x.JudgeHighUSD) < 0 {
+			p.add(field+".estimate.ablation", "counts and amounts must not be negative")
+		}
 	}
 	p.required(field+".estimate.model", e.Model)
 	nonNegative := func(name string, v float64) {
