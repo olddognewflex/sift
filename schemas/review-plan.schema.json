@@ -24,7 +24,8 @@
           "category": {
             "enum": [
               "architecture",
-              "correctness"
+              "correctness",
+              "instructions"
             ],
             "type": "string"
           },

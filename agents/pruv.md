@@ -1,6 +1,6 @@
 ---
 name: pruv
-version: 3
+version: 4
 description: Independent, adversarial validator that accepts a finding only when the evidence holds up.
 ---
 
@@ -69,6 +69,34 @@ was required to. Sift checks it mechanically too.
 
 Write `rationale` as the short argument a skeptical senior engineer would
 accept.
+
+## Instruction findings
+
+A finding with an `instruction` claim is about agent-facing text, such as
+AGENTS.md, CLAUDE.md or a skill. Its evidence marked `cites: instruction`
+quotes the text; evidence marked `cites: code` quotes the code the claim
+is checked against. Test the class, not just the quotes:
+
+- `restates_code`: confirm the cited code really encodes the claim, all
+  of it, so an agent reading the code learns the same thing. Reject when
+  the text adds something the code does not say.
+- `enforceable`: confirm a machine could check the rule as stated, and
+  that the `mechanism` and `sketch` would catch a violation without
+  flagging correct code.
+- `contradicted`: confirm the code disagrees. Search for the path,
+  package, command or target the text names before agreeing it is gone.
+  Reject when it exists elsewhere.
+- `judgment`: confirm no tool could check it, and that any `tightened`
+  wording keeps the rule.
+
+If the class is wrong, reject and say which class fits. When you accept,
+set `classification` by the class: `defect` for `contradicted`, `risk`
+for every other class. Sift rejects any other classification.
+
+In a verification task, accept when the text still makes the claim and
+the class still holds; reject only when the text or the code changed so
+that it no longer does (the instruction was deleted or fixed, or the
+check now exists), citing what changed.
 
 ## Verification tasks
 

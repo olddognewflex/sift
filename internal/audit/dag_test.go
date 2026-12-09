@@ -64,6 +64,26 @@ func (r *recorder) observe(id string, s contract.TaskStatus, _ error) {
 	r.final[id] = s
 }
 
+// A task returning Skipped ends skipped, not failed; its dependents are
+// skipped and After dependents still run.
+func TestScheduleSkippedTask(t *testing.T) {
+	var r recorder
+	tasks := []Task{
+		{ID: "a", Run: func(context.Context) error { return &Skipped{Reason: "nothing to do"} }},
+		{ID: "b", Needs: []string{"a"}, Run: noop},
+		{ID: "c", After: []string{"a"}, Run: noop},
+	}
+	if err := Schedule(context.Background(), tasks, 2, r.observe); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]contract.TaskStatus{"a": contract.TaskSkipped, "b": contract.TaskSkipped, "c": contract.TaskSucceeded}
+	for id, s := range want {
+		if r.final[id] != s {
+			t.Errorf("%s = %s, want %s", id, r.final[id], s)
+		}
+	}
+}
+
 func TestScheduleFailurePropagation(t *testing.T) {
 	var ran []string
 	var mu sync.Mutex

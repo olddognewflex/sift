@@ -19,7 +19,8 @@ sift audit <path>
   ├─ discovery ─────────── agent ── artifacts/discovery.json
   ├─ plan ──────────────── code ─── artifacts/review-plan.json
   ├─ review-architecture ─ agent ┐
-  ├─ review-correctness ── agent ┴─ artifacts/review-<agent>.json
+  ├─ review-correctness ── agent ┤
+  ├─ review-instructions ─ agent ┴─ artifacts/review-<agent>.json  (opt-in)
   ├─ validation
   │    ├─ assign IDs + mechanical evidence checks ── artifacts/candidates.json
   │    ├─ Pruv, one execution per finding ────────── artifacts/decisions.json
@@ -35,7 +36,12 @@ dependencies only order execution. Validation runs after the reviewers
 whatever their outcome, so one failed reviewer still leaves the other's
 findings validated. The inventory needs nothing; discovery runs after
 it, whatever its outcome, so no agent works in the snapshot while it is
-read. Inside validation, each finding's Pruv execution runs through the
+read. `review-instructions`, when `instructions` is listed in
+`audit.reviewers` (it is opt-in), also needs the inventory: its prompt
+carries the inventory's files and skipped paths. With no `text` file
+inventoried it skips itself (`audit.Skipped`), and the report says why
+under review coverage and limitations. A task that skips itself is not
+a gap: it does not make the run partial. Inside validation, each finding's Pruv execution runs through the
 same scheduler, under the same `max_parallel_agents` limit;
 each decision is saved as soon as it is made. The report always runs.
 
@@ -199,6 +205,10 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   `agents/<name>.md`, and list it in the `sift init` config template.
   Config validation, the category enum, and ID prefixes follow from the
   registry, and tests fail if the agent file or template entry is missing.
+  A reviewer marked `OptIn` is valid in configuration but left out of the
+  default `audit.reviewers`; `instructions` is the only one. The
+  benchmark measures every registered reviewer, an opt-in one only on
+  fixtures whose key scores it (`fixtureConfig`).
 - Every source evidence item is checked against the snapshot: verified,
   relocated (excerpt found at other lines), mismatch, missing_file,
   invalid_range. Execution evidence is `not_verifiable`, because agents
@@ -217,10 +227,12 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   maps to the existing finding kind, so the gate needs no special case:
   `contradicted` is a defect (accepted → `confirmed`) and every other
   class is a risk (accepted → `supported_risk`); see
-  `InstructionClass.Kind`. Pruv's classification of an accepted
-  instruction finding is expected to follow it; nothing enforces that
-  until the Instructions reviewer is added. A claim from a reviewer of
-  another category is invalid output and is retried. Its citations are
+  `InstructionClass.Kind`. Pruv must classify an accepted instruction
+  finding by it (`ValidationDecision.CheckInstruction`); any other
+  classification is invalid output and is retried with feedback, like a
+  claim from a reviewer of another category. Pruv rejects a claim whose
+  class is wrong (for `restates_code`, when the cited code does not
+  really encode it). Its citations are
   ordinary source evidence marked `cites: instruction` or `cites: code`,
   checked like any other. Every class cites the instruction lines; every
   class but `judgment` also cites the code that restates, could enforce,
@@ -242,7 +254,7 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
 
 | Status | Meaning | `sift audit` / `sift verify` exit |
 |---|---|---|
-| `completed` | Every task succeeded (verify: every finding has an outcome other than `unverified`) | 0 |
+| `completed` | Every task succeeded or skipped itself with nothing to do, such as `review-instructions` with no agent-facing files (verify: every finding has an outcome other than `unverified`) | 0 |
 | `partial` | Audit: discovery succeeded, some later task failed. Verify: a Pruv execution failed, so some findings are `unverified`. Report marked partial | 2 |
 | `failed` | Audit: discovery failed. Verify: every finding is `unverified`. Either: orchestration or reporting failed | 1 |
 | `interrupted` | Canceled (SIGINT/SIGTERM); completed work and a partial report are kept | 130 |
@@ -309,6 +321,13 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   records, and retries are not modelled. The number of Pruv executions is
   bounded by `max_findings_per_reviewer`; each execution by
   `agents.max_budget_usd` (not enforceable on Kiro, ADR 0005).
+  Instruction findings share that cap, with no separate one: a long
+  AGENTS.md can hold more claims than the cap, so the Instructions
+  reviewer reports the costliest first (contradicted, then restated and
+  enforceable by size, then judgment calls worth tightening) and lists
+  what it left out. Enabling it adds one reviewer execution and up to
+  `max_findings_per_reviewer` Pruv executions to the estimate, even when
+  the snapshot turns out to have no instruction files.
 - **Not implemented yet:** additional reviewers (performance, security,
   …), resuming an interrupted run, and execution evidence
   (would need a sandboxed command policy).

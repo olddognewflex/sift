@@ -24,6 +24,7 @@ import (
 
 	"github.com/olddognewflex/sift/internal/cli"
 	"github.com/olddognewflex/sift/internal/config"
+	"github.com/olddognewflex/sift/internal/contract"
 	"github.com/olddognewflex/sift/internal/harness/claudecode"
 	"github.com/olddognewflex/sift/internal/harness/kiro"
 	"github.com/olddognewflex/sift/internal/testutil"
@@ -78,7 +79,8 @@ func fixtureRepo(t *testing.T) func(map[string]string) (string, error) {
 		t.Cleanup(func() { os.RemoveAll(dir) })
 		testutil.Git(t, dir, "init", "-q")
 		testutil.WriteFiles(t, dir, files)
-		testutil.Git(t, dir, "add", "-A")
+		// -f: a global ignore of, say, .claude/ must not drop fixture files.
+		testutil.Git(t, dir, "add", "-A", "-f")
 		testutil.Git(t, dir, "commit", "-q", "-m", "initial")
 		return dir, nil
 	}
@@ -137,6 +139,8 @@ func TestBenchLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	// Every registered reviewer, opt-in ones included, is benchmarked.
+	cfg.Audit.Reviewers = contract.ReviewerNames()
 	cfg.Harness.Name = envOr("SIFT_BENCH_HARNESS", claudecode.Name)
 	cfg.Harness.Model = envOr("SIFT_BENCH_MODEL", defaultModels[cfg.Harness.Name])
 	h, err := cli.DefaultHarness(cfg)

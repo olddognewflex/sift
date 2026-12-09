@@ -149,7 +149,7 @@ func TestRunScoresSelftest(t *testing.T) {
 	if res.Harness.Name != "fake" || res.Harness.Version != "1.0.0" || len(res.Agents) != 4 || res.Agents["pruv"].SHA256 == "" {
 		t.Errorf("harness %+v agents %+v", res.Harness, res.Agents)
 	}
-	if res.Matching != (MatchingInfo{"match/v1", 3, 60}) || res.Trials != 1 || res.BenchVersion != 1 {
+	if res.Matching != (MatchingInfo{"match/v2", 3, 60}) || res.Trials != 1 || res.BenchVersion != 1 {
 		t.Errorf("matching %+v trials %d", res.Matching, res.Trials)
 	}
 

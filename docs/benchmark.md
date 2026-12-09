@@ -26,7 +26,7 @@ it a budget:
 
 ```sh
 make bench                    # print the estimate only; spends $0
-make bench BENCH_BUDGET=26    # run within a $26 budget (see Budget)
+make bench BENCH_BUDGET=39    # run within a $39 budget (see Budget)
 ```
 
 Without a budget it probes the harness (free), materializes every fixture,
@@ -66,9 +66,12 @@ applies to every `make bench`, so check for a lingering
 `SIFT_BENCH_UPDATE_BASELINE=1` or `SIFT_BENCH_FIXTURES`.
 
 The audit configuration is `config.Default()` with the harness, model and
-runs directory above: every registered reviewer runs, with the default
-`max_findings_per_reviewer`, `max_parallel_agents` and
-`agents.max_budget_usd`. The driver's logic lives in `internal/bench`
+runs directory above, and the default `max_findings_per_reviewer`,
+`max_parallel_agents` and `agents.max_budget_usd`. Every registered
+reviewer is benchmarked. The default reviewers audit every fixture; an
+opt-in reviewer, such as `instructions`, audits only the fixtures whose
+key has entries in its category (`fixtureConfig`), so no budget goes to
+reviews that could score nothing. The driver's logic lives in `internal/bench`
 (`Run`, `Compare`, `ReadResults`), not in the test, so a CLI can use it
 later.
 
@@ -110,11 +113,21 @@ source of truth for what each one plants.
 | `ledger` | Go | In-memory accounts ledger: domain package, HTTP API, server command, tests | 4 (3 correctness, 1 architecture) | 3 (2 correctness, 1 architecture) |
 | `invoicer` | Python | SQLite-backed invoicing CLI: models, tax, repository, reports, tests | 4 (3 correctness, 1 architecture) | 2 (1 correctness, 1 architecture) |
 | `jobrunner` | TypeScript | In-process job queue with retries and an Express API | 4 (2 correctness, 2 architecture) | 3 (2 correctness, 1 architecture) |
+| `shortlink` | Go | URL shortener with agent-facing files: AGENTS.md, Copilot instructions, a release skill | 6 instructions (2 `restates_code`, 2 `enforceable`, 2 `contradicted`) | 3 instructions (`judgment` calls to keep) |
 
-In total there are 12 defects and 8 decoys, plus one `known` entry in
-`invoicer`. `fixtures_test.go` checks offline that every key loads against
-its source, that every reviewer category has at least one defect and one
-decoy, and these totals. It also checks that `ledger` passes `go vet` and,
+In total there are 18 defects and 11 decoys, plus one `known` entry in
+`invoicer`. `shortlink` plants only instruction claims, at the first line
+of each claim's paragraph; its code has no planted items, so findings on
+it from the other reviewers are unkeyed. `ledger`, `invoicer` and
+`jobrunner` have no agent-facing files and no instruction entries, so
+the instructions reviewer does not audit them. The bench builds each
+fixture repository with `git add -A -f`, so a global ignore (of
+`.claude/`, say) cannot drop fixture files. `fixtures_test.go` checks
+offline that every key loads against its source, that every reviewer
+category has at least one defect and one decoy, and these totals. It
+also checks that `ledger` and `shortlink` pass `go vet`, that every file
+the `shortlink` key cites is inventoried, that the documented budget
+figures match the estimate, and,
 when `python3` or `tsc` is on the PATH, that `invoicer` compiles and
 `jobrunner` type-checks. The `jobrunner` check supplies minimal Express and
 Node declarations, since the fixture's dependencies are not installed.
@@ -148,7 +161,7 @@ entries:
 | `fixture` | yes | Fixture name; must equal the directory name. |
 | `entries[].id` | yes | Unique within the key. Convention: `<fixture letter>-D<n>` for defects, `-X<n>` for decoys, `-K<n>` for known issues. |
 | `entries[].kind` | yes | `defect`, `decoy`, or `known` (a real issue that was not planted; matching it is neutral). |
-| `entries[].category` | yes | A registered reviewer category (`architecture`, `correctness`): the reviewer expected to find it. |
+| `entries[].category` | yes | A registered reviewer category (`architecture`, `correctness`, `instructions`): the reviewer expected to find it. |
 | `entries[].title` | yes | One line describing the item. |
 | `entries[].locations` | yes | One or more `{path, start_line, end_line}`; path relative to `repo/`, lines 1-based and inclusive. |
 | `entries[].anchor` | yes | Text copied verbatim from the file; its first occurrence in the file must start within the first location. |
@@ -191,7 +204,7 @@ checked on load:
 - A `known` entry records a real issue found in a fixture that was not
   planted. It needs notes and is reviewed in the change that adds it.
 
-## Matching rules (`match/v1`)
+## Matching rules (`match/v2`)
 
 An observation is one candidate finding with its validation outcome. It is
 matched against a fixture's key by location only.
@@ -217,6 +230,13 @@ matched against a fixture's key by location only.
   of a decoy `decoy`, of a known issue `known`. An observation matching
   nothing is `unkeyed`. Decoys and unkeyed observations are false
   positives; known and duplicate matches are neutral.
+- **M6, judgment claims are not scored.** An observation whose
+  instruction claim is `judgment` recommends keeping the text, so it
+  finds and flags nothing: it is left out before matching, in every
+  scope. An instruction decoy is a judgment call to keep, so classifying
+  it `judgment` (or not reporting it) is correct, while any other class
+  flags it; classifying a planted claim `judgment` misses it. Results
+  record the class as `instruction_class` on each observation.
 
 Any change to these rules changes `RulesVersion`.
 
@@ -317,10 +337,11 @@ and 1.5 times the high estimate, rounded up to a whole dollar. The factor
 of 1.5 is a margin for retries and estimate error, a judgement rather
 than a measurement; revisit it once results record actual spend against
 the estimate. The estimate-only run prints this figure. For the current
-fixtures it is $26: a $17.14 high estimate, and 1.5 × $17.14 = $25.71
-beats $17.14 + $6. On a capped harness, a budget below the high estimate
-plus the reserve gets a warning before any spend that the run is likely
-to end incomplete.
+fixtures it is $39: a $25.56 high estimate, and 1.5 × $25.56 = $38.34
+beats $25.56 + $6 (`TestBenchEstimateMatchesDocs` checks these
+figures). On a capped harness, a budget below the high estimate plus the
+reserve gets a warning before any spend that the run is likely to end
+incomplete.
 
 **Kiro** enforces no per-execution cap and reports no cost (ADR 0005).
 There a cap is no ceiling, so the guard charges only reported cost and
@@ -345,7 +366,7 @@ observations, so its scores can always be recomputed:
 | `harness` | `name`, `version` (from the probe) and `model`. |
 | `agents` | For each agent definition used: `version` and `sha256`. |
 | `config` | `reviewers` and `max_findings_per_reviewer`. |
-| `matching` | `rules` (`match/v1`), `line_tolerance`, `max_location_span`. |
+| `matching` | `rules` (`match/v2`), `line_tolerance`, `max_location_span`. |
 | `trials` | Audits per fixture. |
 | `cost` | `estimate` (the total), `budget_usd`, `actual_usd` (reported), `charged_usd` (counted by the guard), `executions` (started), `reported_executions`, `capped_executions` (charged at their cap), `refused_executions`. Refused executions never started, so they are not in `executions`. |
 | `fixtures[]` | `name`, `source_digest`, `key_digest`, and `runs[]`: `trial`, `run_id`, `runs_dir`, `status` (the run's status; `failed` when no run was created; `skipped` or `interrupted` when it never started), `complete`, `approval` (the audit's cost approval), `actual_usd` (from the run's manifest), `charged_usd` and `executions` (from the guard: executions started, as in `cost.executions`; the run's manifest also counts refused attempts), `error`, `observations`. |
@@ -428,6 +449,6 @@ out of the rescored scores with a note.
 A ticket that changes prompts, Pruv, the gate, or harness settings states
 its effect as "improves the benchmark" or "does not regress the
 benchmark", quoting the comparison verdict of a run against the committed
-baseline (for example: "`make bench BENCH_BUDGET=26`: no_regression
+baseline (for example: "`make bench BENCH_BUDGET=39`: no_regression
 against baseline 2026-11-20 (abc1234)"). A `regressed` or `incomplete`
 verdict is rerun once before it is reported.

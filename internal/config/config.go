@@ -128,7 +128,7 @@ func Default() Config {
 		Harness: HarnessConfig{Name: "claude-code"},
 		Audit: AuditConfig{
 			DirtyPolicy:            contract.DirtyRefuse,
-			Reviewers:              contract.ReviewerNames(),
+			Reviewers:              contract.DefaultReviewerNames(),
 			MaxFindingsPerReviewer: 8,
 			MaxParallelAgents:      2,
 		},
@@ -309,7 +309,14 @@ audit:
   #   head    - audit the last commit only; uncommitted changes are ignored
   #   include - audit the working tree; the diff is recorded in the run
   dirty_policy: refuse
-  # Specialist reviewers to run. Supported: architecture, correctness.
+  # Specialist reviewers to run. Supported: architecture, correctness, instructions.
+  # instructions is opt-in: it reviews agent-facing text (AGENTS.md,
+  # CLAUDE.md, skills, rules, design docs) for claims that restate the
+  # code, could be enforced by a tool, or are contradicted by the code. It
+  # recommends deletions and enforcement and never edits the repository.
+  # It is skipped when the snapshot has no such files. Adding it raises
+  # the cost estimate by one reviewer execution and up to
+  # max_findings_per_reviewer Pruv executions.
   reviewers: [architecture, correctness]
   # Upper bound on candidate findings each reviewer may report.
   max_findings_per_reviewer: 8

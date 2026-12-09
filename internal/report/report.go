@@ -616,6 +616,14 @@ func (d *Data) writeDetails(b *strings.Builder, items []Item, empty string) {
 	for _, it := range items {
 		fmt.Fprintf(b, "### %s: %s\n\n", it.ID, it.Title)
 		fmt.Fprintf(b, "%s · %s severity · %s confidence · %s · reported by %s\n\n", stateLabels[it.State], it.Severity, it.Confidence, it.Category, it.ReportedBy)
+		if c := it.Instruction; c != nil {
+			// A judgment claim is accepted as a risk, but its action is
+			// to keep the text: the class says which.
+			bullet(b, "Instruction claim", fmt.Sprintf("%s (%s)", rawCodeSpan(string(c.Class)), c.Class.Action()))
+			if c.Mechanism != "" {
+				bullet(b, "Mechanism", rawCodeSpan(string(c.Mechanism)))
+			}
+		}
 		bullet(b, "Claim", it.Claim)
 		bullet(b, "Locations", locs(it.Locations))
 		for _, c := range it.LocationChecks {
@@ -629,11 +637,20 @@ func (d *Data) writeDetails(b *strings.Builder, items []Item, empty string) {
 		bullet(b, "Alternatives", it.Alternatives)
 		bullet(b, "Verification", it.VerificationCriteria)
 		bullet(b, "Validation", it.StateReason)
+		if c := it.Instruction; c != nil {
+			b.WriteString("\n")
+			block(b, "Enforcement sketch", c.Sketch)
+			block(b, "Tightened wording", c.Tightened)
+		}
 		b.WriteString("\n**Evidence**\n\n")
 		for i, e := range it.Evidence {
 			check := it.EvidenceChecks[i]
 			if e.Kind == contract.EvidenceSource {
-				fmt.Fprintf(b, "%d. `%s` [%s]: %s\n", i+1, loc(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), check.Status, strings.TrimSpace(e.Description))
+				cites := ""
+				if e.Cites != "" {
+					cites = fmt.Sprintf(" (cites %s)", e.Cites)
+				}
+				fmt.Fprintf(b, "%d. `%s` [%s]%s: %s\n", i+1, loc(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), check.Status, cites, strings.TrimSpace(e.Description))
 				if check.Status == contract.CheckRelocated {
 					fmt.Fprintf(b, "   (%s)\n", check.Detail)
 				}
@@ -681,8 +698,12 @@ func (d *Data) findingsInventory() string {
 	} else {
 		b.WriteString("| ID | Category | Severity | Confidence | State | Title | Evidence checks | Locations |\n|---|---|---|---|---|---|---|---|\n")
 		for _, it := range d.inState(stateOrder...) {
+			category := string(it.Category)
+			if c := it.Instruction; c != nil {
+				category += " (" + string(c.Class) + ")"
+			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				it.ID, it.Category, it.Severity, it.Confidence, it.State, cell(it.Title), checkSummary(it.EvidenceChecks), locs(it.Locations))
+				it.ID, category, it.Severity, it.Confidence, it.State, cell(it.Title), checkSummary(it.EvidenceChecks), locs(it.Locations))
 		}
 		b.WriteString("\nSeverity and confidence include any adjustment made by the validator.\n\n")
 	}
