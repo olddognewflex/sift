@@ -104,6 +104,11 @@ func TestAuditStatusFindingsReport(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.EffectiveStatus != contract.RunCompleted || st.Manifest.RunID == "" {
 		t.Fatalf("status --json: %d %s", code, out)
 	}
+	// The binary's version (main.version, stamped by make build) is
+	// recorded in the run's manifest.
+	if st.Manifest.SiftVersion != "test" {
+		t.Errorf("manifest sift_version = %q, want the CLI's version %q", st.Manifest.SiftVersion, "test")
+	}
 
 	_, out, _ = e.sift("findings")
 	for _, want := range []string{"ID", "SEVERITY", "CONFIDENCE", "STATE", "CORR-001", "confirmed", "CORR-002", "needs_investigation", "rejected"} {

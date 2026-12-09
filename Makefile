@@ -1,11 +1,25 @@
 .PHONY: build install install-integrations test test-nolock race e2e conformance bench bench-rescore schemas lint clean
 
+# The version stamped into the binary: sift --version and every manifest's
+# sift_version. By default it is `git describe --tags --always --dirty`
+# (only v* release tags count), but only when this directory is itself a
+# git checkout, so a source archive unpacked inside some other repository
+# is not stamped with that repository's version. Without one, or if git
+# is unavailable, nothing is injected and the binary keeps its built-in
+# 0.1.0-dev, as with a plain go build. Override it on the command line
+# (no spaces or quotes): make build VERSION=v0.1.0. A VERSION environment
+# variable is ignored. See docs/releasing.md.
+ifneq ($(origin VERSION),command line)
+override VERSION := $(shell [ -e '$(CURDIR)/.git' ] && git -C '$(CURDIR)' describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null)
+endif
+GO_LDFLAGS = $(if $(VERSION),-ldflags '-X main.version=$(VERSION)')
+
 build:
-	go build -o bin/sift ./cmd/sift
+	go build $(GO_LDFLAGS) -o bin/sift ./cmd/sift
 
 # Install the sift binary into $(go env GOPATH)/bin (or GOBIN).
 install:
-	go install ./cmd/sift
+	go install $(GO_LDFLAGS) ./cmd/sift
 
 # Install the /sift-audit skill for Claude Code and the sift-audit agent for
 # Kiro CLI (user level). Re-run after updating Sift to refresh them.
