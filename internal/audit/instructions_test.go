@@ -85,6 +85,9 @@ func TestInstructionsReviewerSkippedWithEmptyInventory(t *testing.T) {
 	if strings.Contains(audit, "PARTIAL") || !strings.Contains(audit, "**Not reviewed.** Task review-instructions skipped: no agent-facing text file") {
 		t.Errorf("report must note the skip:\n%s", audit[:min(len(audit), 3000)])
 	}
+	if !strings.Contains(audit, "- Task review-instructions skipped: no agent-facing text file") || strings.Contains(audit, "results are incomplete") {
+		t.Errorf("limitations must list the skip with its reason, not an incomplete run:\n%s", audit[:min(len(audit), 3000)])
+	}
 }
 
 func TestInstructionsReviewerClassifiesClaims(t *testing.T) {

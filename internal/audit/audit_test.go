@@ -270,7 +270,7 @@ func TestDiscoveryFailureFailsRun(t *testing.T) {
 			t.Errorf("%s = %s, want skipped", id, s)
 		}
 	}
-	if m.Task("report").Status != contract.TaskSucceeded {
+	if m.Task(contract.TaskReport).Status != contract.TaskSucceeded {
 		t.Error("a failed run still gets a report")
 	}
 	if s := m.Task("inventory").Status; s != contract.TaskSucceeded {

@@ -299,6 +299,15 @@ func (d *Data) strengths() []contract.Strength {
 	return out
 }
 
+// taskLimitation describes a task that did not succeed, with its error.
+func taskLimitation(t contract.TaskState) string {
+	s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
+	if t.Error != "" {
+		s += ": " + oneLine(t.Error, 300)
+	}
+	return s + "."
+}
+
 // limitations lists everything that bounds confidence in this run.
 func (d *Data) limitations() []string {
 	m := d.Manifest
@@ -306,13 +315,14 @@ func (d *Data) limitations() []string {
 	if m.Status != contract.RunCompleted {
 		out = append(out, fmt.Sprintf("The %s run is %s; results are incomplete.", d.kind(), m.Status))
 	}
+	for _, t := range m.IncompleteTasks() {
+		out = append(out, taskLimitation(t))
+	}
+	// A skipped task is not a gap, but what it did not cover still bounds
+	// confidence, so its reason is listed too.
 	for _, t := range m.Tasks {
-		if t.ID != "report" && t.Status != contract.TaskSucceeded {
-			s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
-			if t.Error != "" {
-				s += ": " + oneLine(t.Error, 300)
-			}
-			out = append(out, s+".")
+		if t.ID != contract.TaskReport && t.Status == contract.TaskSkipped {
+			out = append(out, taskLimitation(t))
 		}
 	}
 	if m.Verifies != nil {
