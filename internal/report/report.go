@@ -56,6 +56,15 @@ type Data struct {
 	Missing []string
 }
 
+// refuseAblation rejects an ablation run (ADR 0009), which has no
+// findings or audit reports.
+func refuseAblation(run *storage.Run, m *contract.Manifest) error {
+	if m.Ablation != nil {
+		return fmt.Errorf("run %s is an ablation run (ADR 0009); it has no findings or audit reports (see sift status --run %s)", run.ID, run.ID)
+	}
+	return nil
+}
+
 // Load reads a run's artifacts. Missing optional artifacts are recorded in
 // Data.Missing; present but invalid artifacts are errors.
 func Load(run *storage.Run) (*Data, error) {
@@ -63,8 +72,8 @@ func Load(run *storage.Run) (*Data, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Ablation != nil {
-		return nil, fmt.Errorf("run %s is an ablation run (ADR 0009); it has no findings or audit reports (see sift status --run %s)", run.ID, run.ID)
+	if err := refuseAblation(run, m); err != nil {
+		return nil, err
 	}
 	d := &Data{Manifest: *m}
 	optional := func(rel string, v contract.Validator) (bool, error) {
@@ -764,6 +773,13 @@ func indent(s, prefix string) string {
 
 // Paths returns absolute paths of the generated report files.
 func Paths(run *storage.Run) ([]string, error) {
+	m, err := run.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseAblation(run, m); err != nil {
+		return nil, err
+	}
 	var meta contract.ReportMeta
 	if err := run.ReadJSON(storage.ReportMetaFile, &meta); err != nil {
 		return nil, err

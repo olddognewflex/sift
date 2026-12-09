@@ -45,7 +45,7 @@ func TestAblateFreezesSpec(t *testing.T) {
 	// "no findings" or writing audit reports into it.
 	id := strings.Fields(out)[1]
 	for _, args := range [][]string{
-		{"findings"}, {"report", "--regenerate"}, {"export", "--run", id}, {"verify", e.repo, "--run", id},
+		{"findings"}, {"report"}, {"report", "--regenerate"}, {"export", "--run", id}, {"verify", e.repo, "--run", id},
 	} {
 		code, _, errs := e.sift(args...)
 		if code == ExitOK || !strings.Contains(errs, "is an ablation run") {

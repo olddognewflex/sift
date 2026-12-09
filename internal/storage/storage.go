@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,22 +170,60 @@ func (s Store) VerifiersOf(id string) ([]string, error) {
 	return out, nil
 }
 
-// CheckOutside creates the runs directory if needed and refuses it when
-// it lies inside the repository at repoRoot, so a run never writes to the
-// repository it reads.
+// CheckOutside refuses a runs directory inside the repository at
+// repoRoot, so a run never writes to the repository it reads, and then
+// creates the runs directory if needed. A missing runs directory is
+// checked through its nearest existing ancestor before anything is
+// created, and checked again once it exists.
 func (s Store) CheckOutside(repoRoot string) error {
+	repo, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return err
+	}
+	prospective, err := resolveProspective(s.Root)
+	if err != nil {
+		return err
+	}
+	if err := s.refuseInside(repo, prospective, repoRoot); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(s.Root, 0o755); err != nil {
 		return fmt.Errorf("create runs directory: %w", err)
 	}
-	repo, err1 := filepath.EvalSymlinks(repoRoot)
-	runs, err2 := filepath.EvalSymlinks(s.Root)
-	if err := errors.Join(err1, err2); err != nil {
+	runs, err := filepath.EvalSymlinks(s.Root)
+	if err != nil {
 		return err
 	}
+	return s.refuseInside(repo, runs, repoRoot)
+}
+
+func (s Store) refuseInside(repo, runs, repoRoot string) error {
 	if rel, err := filepath.Rel(repo, runs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("runs directory %s is inside the audited repository %s; set storage.runs_dir elsewhere so the run does not write to the repository", s.Root, repoRoot)
 	}
 	return nil
+}
+
+// resolveProspective resolves symlinks in the nearest existing ancestor
+// of dir and appends the missing components, which cannot be symlinks.
+func resolveProspective(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, missing...)...), nil
+		}
+		parent := filepath.Dir(dir)
+		if !errors.Is(err, fs.ErrNotExist) || parent == dir {
+			return "", err
+		}
+		missing = append([]string{filepath.Base(dir)}, missing...)
+		dir = parent
+	}
 }
 
 // Resolve opens id, or the latest run when id is empty.

@@ -118,3 +118,38 @@ func TestWriteAtomicLeavesNoTempFiles(t *testing.T) {
 		t.Fatalf("content %q, entries %v", got, entries)
 	}
 }
+
+func TestCheckOutsideCreatesNothingInsideRepo(t *testing.T) {
+	repo := t.TempDir()
+	for _, root := range []string{
+		filepath.Join(repo, "a", "b", "runs"),
+		filepath.Join(repo, "a", "..", "c", "runs"),
+	} {
+		err := Store{Root: root}.CheckOutside(repo)
+		if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
+			t.Errorf("%s: err = %v", root, err)
+		}
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("refused check created %d entries in the repository", len(ents))
+	}
+	// A missing runs directory outside the repository is created.
+	runs := filepath.Join(t.TempDir(), "x", "runs")
+	if err := (Store{Root: runs}).CheckOutside(repo); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(runs); err != nil || !fi.IsDir() {
+		t.Errorf("runs directory not created: %v", err)
+	}
+	// A symlinked ancestor into the repository is seen through.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Store{Root: filepath.Join(link, "new", "runs")}).CheckOutside(repo); err == nil {
+		t.Error("runs directory under a symlink into the repository was accepted")
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("symlinked check created %d entries in the repository", len(ents))
+	}
+}
