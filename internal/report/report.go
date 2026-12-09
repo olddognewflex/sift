@@ -303,9 +303,19 @@ func (d *Data) strengths() []contract.Strength {
 func taskLimitation(t contract.TaskState) string {
 	s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
 	if t.Error != "" {
-		s += ": " + oneLine(t.Error, 300)
+		s += ": " + taskReason(t)
 	}
 	return s + "."
+}
+
+// taskReason is a task's error on one line. A skip reason is Sift's own
+// account of what the task left uncovered, such as the files it could not
+// read, so it is kept whole; any other error is clipped.
+func taskReason(t contract.TaskState) string {
+	if t.Status == contract.TaskSkipped {
+		return oneLine(t.Error, len(t.Error))
+	}
+	return oneLine(t.Error, 300)
 }
 
 // limitations lists everything that bounds confidence in this run.
@@ -567,7 +577,7 @@ func (d *Data) architectureAudit() string {
 			if !ok {
 				status := "did not produce a review"
 				if ts := d.Manifest.Task(t.ID); ts != nil {
-					status = fmt.Sprintf("%s: %s", ts.Status, oneLine(ts.Error, 300))
+					status = fmt.Sprintf("%s: %s", ts.Status, taskReason(*ts))
 				}
 				fmt.Fprintf(&b, "**Not reviewed.** Task %s %s.\n\n", t.ID, status)
 				continue

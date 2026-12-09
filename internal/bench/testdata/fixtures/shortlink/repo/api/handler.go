@@ -46,7 +46,7 @@ func create(s *store.Store, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := url.Parse(req.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		http.Error(w, "url must be an absolute http or https URL", http.StatusBadRequest)
 		return
 	}
