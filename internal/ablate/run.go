@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
 	"github.com/olddognewflex/sift/internal/config"
 	"github.com/olddognewflex/sift/internal/contract"
-	"github.com/olddognewflex/sift/internal/source"
+	"github.com/olddognewflex/sift/internal/cost"
 	"github.com/olddognewflex/sift/internal/storage"
 )
 
@@ -33,6 +34,27 @@ type Options struct {
 	AllowExec   bool
 	SiftVersion string
 	Now         func() time.Time
+	// GOOS is the platform probes would run on; empty means runtime.GOOS.
+	GOOS string
+	// Log receives the cost estimate lines before the budget check.
+	Log io.Writer
+	// Preflight approves an estimate over cost.budget_usd, as for audits
+	// (ADR 0007): it must return ApprovalYesFlag or ApprovalPrompt. If
+	// nil, an over-budget run proceeds and is recorded as unchecked.
+	Preflight func(context.Context, contract.CostEstimate) (contract.CostApproval, error)
+}
+
+// gate logs the estimate and applies the ADR 0007 budget check. The high
+// estimate is the run's ceiling whether or not it was approved over
+// budget (ADR 0009 §9).
+func gate(ctx context.Context, opts Options, est contract.CostEstimate) (*contract.RunCost, error) {
+	budget := opts.Config.Cost.BudgetUSD
+	if opts.Log != nil {
+		for _, line := range cost.Lines(est, budget) {
+			fmt.Fprintf(opts.Log, "sift: %s\n", line)
+		}
+	}
+	return cost.Gate(ctx, est, budget, opts.Preflight)
 }
 
 // Result is the run Start created.
@@ -54,22 +76,19 @@ func Start(ctx context.Context, opts Options) (*Result, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	data, err := os.ReadFile(opts.SpecPath)
-	if err != nil {
-		return nil, fmt.Errorf("read ablation spec: %w", err)
-	}
-	spec, err := ParseSpec(data)
+	plan, err := Prepare(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
+	data, spec, st := plan.Data, plan.Spec, plan.Repo
 	if spec.HasProbes() && !opts.AllowExec {
 		return nil, ErrNeedsAllowExec
 	}
-	st, err := source.Inspect(ctx, opts.RepoPath)
-	if err != nil {
+	if err := opts.Store.CheckOutside(st.Root); err != nil {
 		return nil, err
 	}
-	if err := opts.Store.CheckOutside(st.Root); err != nil {
+	runCost, err := gate(ctx, opts, plan.Estimate)
+	if err != nil {
 		return nil, err
 	}
 	cfgJSON, err := json.Marshal(opts.Config)
@@ -119,7 +138,13 @@ func Start(ctx context.Context, opts Options) (*Result, error) {
 			ID: taskFreeze, Status: contract.TaskSucceeded, StartedAt: &now, EndedAt: &now,
 			Artifacts: []string{frozen.SpecPath},
 		}},
+		Cost:     runCost,
 		Ablation: &frozen,
+	}
+	for _, b := range plan.Bases {
+		for _, sk := range b.Skipped {
+			m.Warnings = append(m.Warnings, fmt.Sprintf("base %s: instruction path not inventoried: %s", b.Revision[:12], sk))
+		}
 	}
 	// The hash is on disk before anything else happens in the run.
 	if err := run.WriteJSON(storage.ManifestFile, &m); err != nil {

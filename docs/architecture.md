@@ -73,9 +73,9 @@ The audit run is only read. A verify run's task graph is
 | `internal/config` | YAML config: defaults, strict parsing, validation, `sift init` template |
 | `internal/contract` | Versioned artifact types, strict decoding, validation. The single source of truth |
 | `internal/schema` | JSON Schema generation from contract types (for harness and `schemas/`), and validation for harnesses without native schema support |
-| `internal/source` | Git inspection, snapshot export and file count, dirty-tree policy, repository fingerprint |
+| `internal/source` | Git inspection, snapshot export and file count, dirty-tree policy, repository fingerprint; a minimal read-only export of an arbitrary revision for `sift ablate --plan` (`ExportRevision`, which SIFT-36 makes writable and mode-preserving) |
 | `internal/inventory` | The instruction inventory: the known-location table, the domain-document rule, and the deterministic walk of the snapshot |
-| `internal/cost` | Pure pre-run cost model shared by audit, verify, and benchmark: estimate, budget check, display lines labelled with the caller's budget setting (ADR 0007) |
+| `internal/cost` | Pure pre-run cost model shared by audit, verify, benchmark and ablation (`ForAblation`, ADR 0009 §9): estimate, budget check, display lines labelled with the caller's budget setting (ADR 0007) |
 | `internal/storage` | Run directories, atomic artifact writes, run lookup (latest audit run, the verify runs of an audit) |
 | `internal/agent` | Agent definition loading (embedded `agents/*.md` or override dir) |
 | `internal/harness` | Harness interface, request/result, typed errors |
@@ -88,7 +88,7 @@ The audit run is only read. A verify run's task graph is
 | `internal/audit` | Orchestrator for audit (`Run`) and verify (`Verify`) runs: scheduler, task implementations, retries, run state |
 | `internal/report` | Deterministic Markdown reports from persisted artifacts (four audit reports, or `verification.md` for a verify run), and the issue body for one finding |
 | `internal/export` | `sift export`: finding fingerprints, target selection (probing `tkt cfg` in the audited repository), Markdown issue documents in `tkt apply` format, tickets created and labelled with the tkt CLI, cross-run ticket reuse from other runs' export indexes (tkt exports serialized per repository), the export index, and links from locations to the audited commit on the repository's `origin` remote (runs of a clean commit only) |
-| `internal/ablate` | Experimental `sift ablate` (ADR 0009, in progress): strict YAML parsing of the ablation spec over its defaults; the run that freezes it (`Start`, `Freeze`, `LoadFrozen`), which stops before any agent runs |
+| `internal/ablate` | Experimental `sift ablate` (ADR 0009, in progress): strict YAML parsing of the ablation spec over its defaults; the checks against each base revision's inventory and the cost estimate (`Prepare`, shared by `--plan`); the run that freezes it (`Start`, `Freeze`, `LoadFrozen`) under the ADR 0007 gate, which stops before any agent runs |
 | `internal/bench` | Benchmark (ADR 0008, `docs/benchmark.md`): offline, pure scoring (answer keys, fixture loading and digests, observations from a run, matching rules, precision and recall); the live driver (estimate, per-audit budget check, a per-execution budget guard shared by every audit, one `audit.Run` per fixture and trial, interruptible); results files, rescoring, and comparison with the committed baseline. The live run is the `SIFT_BENCH=1` test `TestBenchLive` (`make bench`) |
 
 There is only one interface that real code substitutes:

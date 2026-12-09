@@ -93,6 +93,10 @@ type CostRates struct {
 	DiscoveryUSD  float64 `yaml:"discovery_usd" json:"discovery_usd"`
 	FileReviewUSD float64 `yaml:"file_review_usd" json:"file_review_usd"`
 	PruvCallUSD   float64 `yaml:"pruv_call_usd" json:"pruv_call_usd"`
+	// TaskRunUSD and JudgeCallUSD price one ablation task run and one
+	// judge call (sift ablate, ADR 0009 §9).
+	TaskRunUSD   float64 `yaml:"task_run_usd" json:"task_run_usd"`
+	JudgeCallUSD float64 `yaml:"judge_call_usd" json:"judge_call_usd"`
 }
 
 // ExportConfig controls `sift export`.
@@ -140,7 +144,10 @@ func Default() Config {
 		Cost: CostConfig{
 			BudgetUSD:                   15,
 			ExpectedFindingsPerReviewer: 4,
-			Rates:                       CostRates{DiscoveryUSD: 0.50, FileReviewUSD: 0.02, PruvCallUSD: 0.30},
+			Rates: CostRates{
+				DiscoveryUSD: 0.50, FileReviewUSD: 0.02, PruvCallUSD: 0.30,
+				TaskRunUSD: 0.50, JudgeCallUSD: 0.20,
+			},
 		},
 	}
 }
@@ -233,7 +240,8 @@ func (c Config) Validate() error {
 		bad("cost.expected_findings_per_reviewer: must be between 0 and 50")
 	}
 	r := c.Cost.Rates
-	if !nonNegative(r.DiscoveryUSD) || !nonNegative(r.FileReviewUSD) || !nonNegative(r.PruvCallUSD) {
+	if !nonNegative(r.DiscoveryUSD) || !nonNegative(r.FileReviewUSD) || !nonNegative(r.PruvCallUSD) ||
+		!nonNegative(r.TaskRunUSD) || !nonNegative(r.JudgeCallUSD) {
 		bad("cost.rates: rates must be non-negative finite numbers")
 	}
 	if t := c.Export.Target; t != "" && !contract.Valid(t) {
@@ -329,7 +337,9 @@ agents:
   # Extra attempts after a process failure or invalid structured output.
   # Timeouts, cancellations, and budget exhaustion are not retried.
   retries: 1
-  # Per-agent overrides of model, timeout, and max_budget_usd, e.g.:
+  # Per-agent overrides of model, timeout, and max_budget_usd. "judge" is
+  # the ablation judge (sift ablate); its max_budget_usd caps each call.
+  # e.g.:
   # overrides:
   #   pruv: {model: opus, timeout: 10m}
   overrides: {}
@@ -356,6 +366,10 @@ cost:
     file_review_usd: 0.02
     # One Pruv execution (one per candidate finding).
     pruv_call_usd: 0.30
+    # sift ablate (experimental, ADR 0009): one task run, and one judge
+    # call. Uncalibrated guesses.
+    task_run_usd: 0.50
+    judge_call_usd: 0.20
 
 export:
   # Where sift export sends findings. Supported:

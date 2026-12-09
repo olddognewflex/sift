@@ -196,24 +196,7 @@ func preflight(ctx context.Context, opts Options, est contract.CostEstimate) (*c
 			fmt.Fprintf(opts.Log, "sift: %s\n", line)
 		}
 	}
-	var approval contract.CostApproval
-	switch {
-	case budget == 0:
-		approval = contract.ApprovalNoBudget
-	case !cost.OverBudget(est, budget):
-		approval = contract.ApprovalWithinBudget
-	case opts.Preflight == nil:
-		approval = contract.ApprovalUnchecked
-	default:
-		var err error
-		if approval, err = opts.Preflight(ctx, est); err != nil {
-			return nil, err
-		}
-		if approval != contract.ApprovalYesFlag && approval != contract.ApprovalPrompt {
-			return nil, fmt.Errorf("cost preflight returned approval %q for an over-budget run; want %s or %s", approval, contract.ApprovalYesFlag, contract.ApprovalPrompt)
-		}
-	}
-	return &contract.RunCost{Estimate: est, BudgetUSD: budget, Approval: approval}, nil
+	return cost.Gate(ctx, est, budget, opts.Preflight)
 }
 
 // checkSeparate refuses a runs directory inside the audited repository.
