@@ -306,14 +306,12 @@ func (d *Data) limitations() []string {
 	if m.Status != contract.RunCompleted {
 		out = append(out, fmt.Sprintf("The %s run is %s; results are incomplete.", d.kind(), m.Status))
 	}
-	for _, t := range m.Tasks {
-		if t.ID != "report" && t.Status != contract.TaskSucceeded {
-			s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
-			if t.Error != "" {
-				s += ": " + oneLine(t.Error, 300)
-			}
-			out = append(out, s+".")
+	for _, t := range m.IncompleteTasks() {
+		s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
+		if t.Error != "" {
+			s += ": " + oneLine(t.Error, 300)
 		}
+		out = append(out, s+".")
 	}
 	if m.Verifies != nil {
 		out = append(out, d.verifyLimitations()...)

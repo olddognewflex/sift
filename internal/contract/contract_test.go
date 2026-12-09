@@ -178,6 +178,26 @@ func TestManifestRejectsUnknownDependency(t *testing.T) {
 	}
 }
 
+func TestManifestIncompleteTasks(t *testing.T) {
+	m := Manifest{Tasks: []TaskState{
+		{ID: "a", Status: TaskSucceeded},
+		{ID: "b", Status: TaskFailed},
+		{ID: "c", Status: TaskSkipped},
+		{ID: TaskReport, Status: TaskRunning},
+	}}
+	var ids []string
+	for _, t := range m.IncompleteTasks() {
+		ids = append(ids, t.ID)
+	}
+	if want := []string{"b", "c"}; !slices.Equal(ids, want) {
+		t.Errorf("IncompleteTasks = %v, want %v", ids, want)
+	}
+	m.Tasks[1].Status, m.Tasks[2].Status = TaskSucceeded, TaskSucceeded
+	if got := m.IncompleteTasks(); len(got) != 0 {
+		t.Errorf("IncompleteTasks = %v, want none: the report task is excluded", got)
+	}
+}
+
 func TestDecisionSetRequiresOutcome(t *testing.T) {
 	s := DecisionSet{Header: NewHeader(KindDecisions, "r"), Decisions: []DecisionRecord{{
 		FindingID: "X-1", Validator: "pruv", FinalState: StateUnvalidated, GateReason: "g",

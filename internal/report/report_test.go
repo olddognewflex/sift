@@ -59,7 +59,7 @@ func verifyRun(t *testing.T, writeRecords bool) *storage.Run {
 		Harness:    contract.HarnessInfo{Name: "fake", Version: "1"},
 		Tasks: []contract.TaskState{
 			{ID: "verification", Status: contract.TaskFailed, Error: "1 finding not verified"},
-			{ID: "report", Status: contract.TaskSucceeded, DependsOn: []string{"verification"}},
+			{ID: contract.TaskReport, Status: contract.TaskSucceeded, DependsOn: []string{"verification"}},
 		},
 		Verifies: &contract.VerifyTarget{
 			Run: auditID, SourceRevision: "rev1", SnapshotDigest: "digest1",
@@ -283,6 +283,8 @@ func TestGenerateVerifyRunEdgeCases(t *testing.T) {
 	must(t, err)
 	m.Status = contract.RunCompleted
 	m.Tasks[0].Status, m.Tasks[0].Error = contract.TaskSucceeded, ""
+	// The report task is still running while the report is generated.
+	m.Tasks[1].Status = contract.TaskRunning
 	m.Repository.Dirty, m.Repository.DirtyPolicy = true, contract.DirtyInclude
 	must(t, run.WriteJSON(storage.ManifestFile, m))
 
@@ -357,6 +359,9 @@ func TestGenerateVerifyRunEdgeCases(t *testing.T) {
 	}
 	if strings.Contains(md, "verify run.**") {
 		t.Error("completed run has an incomplete-run banner")
+	}
+	if strings.Contains(md, "Task ") {
+		t.Error("completed run lists a task limitation")
 	}
 	start := strings.Index(md, "### CORR-001")
 	section := md[start:]
