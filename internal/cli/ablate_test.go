@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olddognewflex/sift/internal/ablate"
+	"github.com/olddognewflex/sift/internal/contract"
 	"github.com/olddognewflex/sift/internal/source"
 	"github.com/olddognewflex/sift/internal/testutil"
 )
@@ -57,7 +59,7 @@ func TestAblatePlan(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("plan: %d %s", code, errs)
 	}
-	for _, want := range []string{"(nothing runs)", "A keeps 2: .claude/skills/x/SKILL.md, AGENTS.md", "C keeps 1: AGENTS.md", "No probe commands.", "cost estimate (ablation, 1 task(s) × 2 conditions × 3 replicates)"} {
+	for _, want := range []string{"(nothing runs)", `A keeps 2: [".claude/skills/x/SKILL.md" "AGENTS.md"]`, `C keeps 1: ["AGENTS.md"]`, "No probe commands.", "cost estimate (ablation, 1 task(s) × 2 conditions × 3 replicates)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("plan lacks %q:\n%s", want, out)
 		}
@@ -130,5 +132,31 @@ func TestArgvJSONIsVerbatim(t *testing.T) {
 	want := `["sh","-c","a && b > f < g","tab\there","\u001b[31m"]`
 	if got != want {
 		t.Errorf("argvJSON = %s, want %s", got, want)
+	}
+}
+
+// Repository- and spec-controlled strings cannot drive the terminal or
+// forge lines in the plan.
+func TestPrintPlanQuotesUntrustedStrings(t *testing.T) {
+	const evil = "x\x1b[2J\nforged"
+	p := &ablate.Plan{
+		Spec: contract.AblationSpec{
+			TaskModel:  "m" + evil,
+			Judge:      contract.AblationJudge{Harness: "claude-code", Model: "j" + evil},
+			Conditions: []contract.AblationCondition{{Name: "A"}},
+		},
+		Repo:  source.State{Root: "/r" + evil},
+		Bases: []ablate.Base{{Revision: "abc", Kept: map[string][]string{"A": {evil + "/AGENTS.md"}}, Skipped: []string{`"s" (symlink_not_exported)`}}},
+	}
+	var buf strings.Builder
+	printPlan(&buf, p, 0)
+	out := buf.String()
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\nforged") {
+		t.Errorf("plan prints raw control characters:\n%q", out)
+	}
+	for _, want := range []string{`"/rx\x1b[2J\nforged"`, `"mx\x1b[2J\nforged"`, `"jx\x1b[2J\nforged"`, `A keeps 1: ["x\x1b[2J\nforged/AGENTS.md"]`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plan lacks %s:\n%s", want, out)
+		}
 	}
 }

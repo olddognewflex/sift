@@ -207,7 +207,23 @@ func TestPrepareNamesSkippedInstructionPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Prepare(context.Background(), opts)
-	if err == nil || !strings.Contains(err.Error(), "not inventoried: CLAUDE.md") {
+	if err == nil || !strings.Contains(err.Error(), `not inventoried: "CLAUDE.md"`) {
 		t.Fatalf("Prepare error = %v", err)
+	}
+}
+
+// Skipped paths come from the repository; they are quoted as inventory
+// warnings are, in Base.Skipped and in the unmatched-glob error.
+func TestConditionsQuoteSkippedPaths(t *testing.T) {
+	keep := []string{"CLAUDE.md"}
+	spec := contract.AblationSpec{Conditions: []contract.AblationCondition{{Name: "claude", Keep: &keep}}}
+	inv := contract.InstructionInventory{Skipped: []contract.InventorySkip{{Path: "x\x1b[2J\n/CLAUDE.md", Reason: contract.SkipSymlinkNotExported}}}
+	b, err := conditionsAt(spec, strings.Repeat("a", 40), inv)
+	want := `"x\x1b[2J\n/CLAUDE.md" (symlink_not_exported)`
+	if len(b.Skipped) != 1 || b.Skipped[0] != want {
+		t.Errorf("Skipped = %q, want [%s]", b.Skipped, want)
+	}
+	if err == nil || !strings.Contains(err.Error(), "not inventoried: "+want) || strings.ContainsAny(err.Error(), "\x1b\n") {
+		t.Errorf("error = %q", err)
 	}
 }

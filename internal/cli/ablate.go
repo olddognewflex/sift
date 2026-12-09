@@ -77,16 +77,18 @@ stops after the freeze, and no agent or probe runs.`,
 
 // printPlan prints what sift ablate --plan reports. Probe commands are
 // shown as JSON arrays: the exact argument vectors, with no shell and no
-// HTML escaping, so the listing is byte-for-byte what will run.
+// HTML escaping, so the listing is byte-for-byte what will run. Strings
+// the repository or spec controls are quoted (%q, as inventory warnings
+// are), so none can drive the terminal.
 func printPlan(w io.Writer, p *ablate.Plan, budget float64) {
 	s := p.Spec
-	fmt.Fprintf(w, "Ablation plan for %s (nothing runs)\n", p.Repo.Root)
-	fmt.Fprintf(w, "Task model %s; judge %s on %s\n\n", s.TaskModel, s.Judge.Model, s.Judge.Harness)
+	fmt.Fprintf(w, "Ablation plan for %q (nothing runs)\n", p.Repo.Root)
+	fmt.Fprintf(w, "Task model %q; judge %q on %s\n\n", s.TaskModel, s.Judge.Model, s.Judge.Harness)
 	for _, b := range p.Bases {
 		fmt.Fprintf(w, "Base %s: %d instruction file(s)\n", b.Revision, b.Instructions)
 		for _, c := range s.Conditions {
 			kept := b.Kept[c.Name]
-			fmt.Fprintf(w, "  %s keeps %d: %s\n", c.Name, len(kept), strings.Join(kept, ", "))
+			fmt.Fprintf(w, "  %s keeps %d: %q\n", c.Name, len(kept), kept)
 		}
 		for _, sk := range b.Skipped {
 			fmt.Fprintf(w, "  not inventoried: %s\n", sk)

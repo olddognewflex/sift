@@ -114,7 +114,9 @@ func inventoryAt(ctx context.Context, root, revision string) (contract.Instructi
 func conditionsAt(spec contract.AblationSpec, revision string, inv contract.InstructionInventory) (Base, error) {
 	b := Base{Revision: revision, Kept: map[string][]string{}, Instructions: len(inv.Files)}
 	for _, sk := range inv.Skipped {
-		b.Skipped = append(b.Skipped, fmt.Sprintf("%s (%s)", sk.Path, sk.Reason))
+		// Quoted as inventory.Build quotes its warnings: the path comes
+		// from the repository and reaches the terminal and the manifest.
+		b.Skipped = append(b.Skipped, fmt.Sprintf("%q (%s)", sk.Path, sk.Reason))
 	}
 	short := revision[:12]
 	matches := func(g string) func(contract.InstructionFile) bool {
