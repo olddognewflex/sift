@@ -210,6 +210,9 @@ func (j *job) tkt(ctx context.Context, repo string) (Result, error) {
 			return j.res, fmt.Errorf("--record %s=%s: %s already has ticket %s; nothing was exported", it.ID, j.opts.Record[it.ID], it.ID, e.Key)
 		}
 	}
+	// Run took the repository's export lock before this (writing exports
+	// only), so other tkt exports of the repository cannot file tickets
+	// that this read misses. Keep this read after that lock.
 	prior, err := priorTickets(j.run, repo, j.log)
 	if err != nil {
 		return j.res, err

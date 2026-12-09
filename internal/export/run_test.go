@@ -67,7 +67,13 @@ func newRun(t *testing.T, findings []contract.Finding, decs []contract.DecisionR
 	t.Helper()
 	// Nest the store so a path that escapes the run still lands inside
 	// the test's directory, where tree() can see it.
-	store := storage.Store{Root: filepath.Join(t.TempDir(), "outer", "runs")}
+	return newRunIn(t, filepath.Join(t.TempDir(), "outer", "runs"), runID, findings, decs, verifies)
+}
+
+// newRunIn is newRun for run id in the store at storeRoot.
+func newRunIn(t *testing.T, storeRoot, runID string, findings []contract.Finding, decs []contract.DecisionRecord, verifies *contract.VerifyTarget) *storage.Run {
+	t.Helper()
+	store := storage.Store{Root: storeRoot}
 	run, err := store.Create(runID)
 	mustT(t, err)
 	m := &contract.Manifest{

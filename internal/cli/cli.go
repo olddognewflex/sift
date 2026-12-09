@@ -527,6 +527,14 @@ documents that changed, does not create a second ticket for a finding
 audit of the same repository path created for the same fingerprint;
 tickets are never updated after creation.
 
+tkt exports of runs of the same repository (same runs directory and
+recorded path) run one at a time: a second one says it is waiting and
+waits for the first to finish, then reuses its tickets. Ctrl-C while
+waiting stops it with nothing exported (exit 130). Exports of other
+repositories, Markdown exports and --dry-run do not wait for that (a
+Markdown export or dry run still waits for a writing export of its own
+run).
+
 If tkt create fails, tkt may still have filed the ticket, so the finding
 is recorded as pending. Until that is resolved, exports skip every finding
 with its fingerprint that has no known ticket, in any run of the

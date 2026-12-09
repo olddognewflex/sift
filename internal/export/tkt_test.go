@@ -3,6 +3,7 @@ package export
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,21 +20,39 @@ import (
 // succeeds. Each call's verb is appended to the returned log.
 func tktRun(t *testing.T, create string) (*storage.Run, string) {
 	t.Helper()
+	runs, log := tktRuns(t, create, "repo")
+	return runs[0], log
+}
+
+// tktRuns is tktRun for several runs in one store, sharing one fake tkt
+// and log: one run per name in repos, in that order, each of a real
+// repository directory. Equal names give runs of the same repository.
+func tktRuns(t *testing.T, create string, repos ...string) ([]*storage.Run, string) {
+	t.Helper()
 	requireWrites(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake tkt is a shell script")
 	}
-	run := fixtureRun(t)
-	m, err := run.Manifest()
-	mustT(t, err)
-	m.Repository.Path = t.TempDir()
-	mustT(t, run.WriteJSON(storage.ManifestFile, m))
+	storeRoot := filepath.Join(t.TempDir(), "outer", "runs")
+	dirs := map[string]string{}
+	var runs []*storage.Run
+	for i, name := range repos {
+		run := newRunIn(t, storeRoot, fmt.Sprintf("20261101T1%d0000Z-cccccc", i), fixtureFindings(), nil, nil)
+		if dirs[name] == "" {
+			dirs[name] = t.TempDir()
+		}
+		m, err := run.Manifest()
+		mustT(t, err)
+		m.Repository.Path = dirs[name]
+		mustT(t, run.WriteJSON(storage.ManifestFile, m))
+		runs = append(runs, run)
+	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	script := "#!/bin/sh\necho \"$1\" >> '" + log + "'\ncase \"$1\" in\ncfg) echo markdown;;\ncreate) " + create + ";;\nedit) echo '{}';;\nesac\n"
 	mustT(t, os.WriteFile(filepath.Join(dir, "tkt"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return run, log
+	return runs, log
 }
 
 const createOK = `echo '{"key": "K-1"}'`

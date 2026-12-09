@@ -25,8 +25,11 @@ type priorTicket struct {
 // exported them to; the earliest run wins, and a ticket beats a pending
 // create. tkt cannot search by label, so
 // this is how a new run avoids filing a finding again. It is best effort:
-// runs that cannot be read are skipped, and other runs' locks are not
-// taken.
+// runs that cannot be read are skipped. Other runs' locks are not taken,
+// but writing tkt exports call it while holding the repository's export
+// lock (lockRepo), so no other tkt export of the repository from this
+// runs directory changes its index meanwhile. Dry runs do not take that
+// lock.
 func priorTickets(run *storage.Run, repo string, log io.Writer) (map[string]priorTicket, error) {
 	store := storage.Store{Root: filepath.Dir(run.Dir)}
 	ids, err := store.List()
