@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,12 @@ import (
 // group kill cannot reach. sh's set -m only does this when it has a tty.
 const escapeEnv = "SIFT_PROC_TEST_ESCAPE"
 
+// emfileEnv makes the test binary act as a helper that uses up its file
+// descriptors, runs a harness, and prints the start failure's kind and
+// error, so the parent test sees a real EMFILE without lowering its own
+// limit.
+const emfileEnv = "SIFT_PROC_TEST_EMFILE"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(escapeEnv) == "1" {
 		if err := escapeAndExec(os.Args[1:]); err != nil {
@@ -30,7 +37,61 @@ func TestMain(m *testing.M) {
 			os.Exit(2)
 		}
 	}
+	if os.Getenv(emfileEnv) == "1" {
+		if err := runWithoutDescriptors(); err != nil {
+			fmt.Fprintln(os.Stderr, "emfile helper:", err)
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+// runWithoutDescriptors lowers RLIMIT_NOFILE, opens files until none are
+// left, and reports how Run's start failure is classified.
+func runWithoutDescriptors() error {
+	// Create a pipe first so the runtime's poller already has its
+	// descriptor; it cannot start once none are left.
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	_ = r.Close()
+	_ = w.Close()
+	var lim syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
+		return err
+	}
+	lim.Cur = min(64, lim.Max)
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil {
+		return err
+	}
+	var held []*os.File
+	defer func() {
+		for _, f := range held {
+			_ = f.Close()
+		}
+	}()
+	for {
+		f, err := os.Open(os.DevNull)
+		if errors.Is(err, syscall.EMFILE) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		held = append(held, f)
+		if len(held) > 1024 {
+			return errors.New("RLIMIT_NOFILE was not enforced")
+		}
+	}
+	o := Run(context.Background(), 5*time.Second, Spec{Binary: "/bin/sh", Args: []string{"-c", "exit 0"}})
+	err = o.Failure(harness.Meta{})
+	if err == nil {
+		return errors.New("harness started with no descriptors left")
+	}
+	fmt.Printf("%s\t%v\n", harness.KindOf(err), err)
+	return nil
 }
 
 func escapeAndExec(args []string) error {
@@ -430,5 +491,94 @@ exit 0`)
 	}
 	if o.ExitCode != 0 || !o.Lingered || !errors.Is(o.RunErr, exec.ErrWaitDelay) {
 		t.Fatalf("exit = %d, lingered = %t, err = %v", o.ExitCode, o.Lingered, o.RunErr)
+	}
+}
+
+func TestStartFailureKindErrno(t *testing.T) {
+	forkExec := func(errno syscall.Errno) error {
+		return &fs.PathError{Op: "fork/exec", Path: "/x/claude", Err: errno}
+	}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want harness.ErrorKind
+	}{
+		{"ENOENT", forkExec(syscall.ENOENT), harness.ErrUnsupported},
+		{"EACCES", forkExec(syscall.EACCES), harness.ErrUnsupported},
+		{"EPERM", forkExec(syscall.EPERM), harness.ErrUnsupported},
+		{"ENOEXEC", forkExec(syscall.ENOEXEC), harness.ErrUnsupported},
+		{"ENOTDIR", forkExec(syscall.ENOTDIR), harness.ErrUnsupported},
+		{"ELOOP", forkExec(syscall.ELOOP), harness.ErrUnsupported},
+		{"ENAMETOOLONG", forkExec(syscall.ENAMETOOLONG), harness.ErrUnsupported},
+		{"ENOSYS", forkExec(syscall.ENOSYS), harness.ErrUnsupported},
+		{"EAGAIN from fork", forkExec(syscall.EAGAIN), harness.ErrProcess},
+		{"ENOMEM from fork", forkExec(syscall.ENOMEM), harness.ErrProcess},
+		{"ETXTBSY", forkExec(syscall.ETXTBSY), harness.ErrProcess},
+		{"EMFILE from pipe", &os.SyscallError{Syscall: "pipe", Err: syscall.EMFILE}, harness.ErrProcess},
+		{"ENFILE from pipe", &os.SyscallError{Syscall: "pipe", Err: syscall.ENFILE}, harness.ErrProcess},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := startFailureKind(tc.err); got != tc.want {
+				t.Errorf("startFailureKind(%v) = %s, want %s", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+// Permanent start failures produced by exec itself stay ErrUnsupported.
+func TestRunPermanentStartFailures(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string, mode os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name, bin string
+		cause     error
+	}{
+		{"missing", filepath.Join(dir, "no-such-cli"), fs.ErrNotExist},
+		{"not executable", write("plain", "#!/bin/sh\nexit 0\n", 0o644), fs.ErrPermission},
+		{"not a program", write("garbage", "\x00\x01 not a program\n", 0o755), syscall.ENOEXEC},
+		{"directory", dir, fs.ErrPermission},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Run(context.Background(), 5*time.Second, Spec{Binary: tc.bin}).Failure(harness.Meta{})
+			if harness.KindOf(err) != harness.ErrUnsupported || !errors.Is(err, tc.cause) {
+				t.Fatalf("got %v (kind %s), want %s wrapping %v", err, harness.KindOf(err), harness.ErrUnsupported, tc.cause)
+			}
+		})
+	}
+}
+
+// QA Author — adversarial tests
+// Break-It dimensions covered: Resource Exhaustion (no descriptors left for
+// the harness's pipes, as when many harnesses run at once).
+//
+// A helper process exhausts its own descriptors so this test's limit is
+// untouched.
+func TestRunOutOfDescriptorsIsRetryable(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^$")
+	cmd.Env = append(os.Environ(), emfileEnv+"=1")
+	out, err := cmd.Output()
+	if err != nil {
+		var stderr []byte
+		if ee := (*exec.ExitError)(nil); errors.As(err, &ee) {
+			stderr = ee.Stderr
+		}
+		t.Fatalf("helper: %v: %s", err, stderr)
+	}
+	kind, msg, _ := strings.Cut(strings.TrimSpace(string(out)), "\t")
+	if harness.ErrorKind(kind) != harness.ErrProcess {
+		t.Fatalf("kind = %s (%s), want %s", kind, msg, harness.ErrProcess)
+	}
+	if !strings.Contains(msg, syscall.EMFILE.Error()) {
+		t.Errorf("error %q does not report EMFILE", msg)
 	}
 }

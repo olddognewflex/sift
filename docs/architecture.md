@@ -254,7 +254,8 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
 |---|---|
 | Harness missing, or missing a required flag | `Probe` fails; no run is created |
 | Cost estimate over `cost.budget_usd` | Confirmed at a prompt (stdin and stderr both terminals) or with `--yes`; otherwise exit 1 and no run is created (ADR 0007) |
-| Agent process failure | Retried (`agents.retries`, default 1); then the task fails |
+| Harness binary missing, not executable or (on unix) not a program when an agent starts | Not retried; the task fails |
+| Agent process failure, including a transient start failure (EAGAIN, ENOMEM, EMFILE) | Retried (`agents.retries`, default 1); then the task fails |
 | Invalid structured output | Retried with the validation error appended to the prompt; then the task fails |
 | Timeout, budget exhausted, cancellation | Not retried; task fails or is interrupted |
 | Pruv fails for a finding | That finding is `unvalidated`; the others continue; validation fails; run is `partial` |

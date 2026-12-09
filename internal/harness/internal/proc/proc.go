@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -251,9 +252,29 @@ func (o Outcome) Failure(meta harness.Meta) error {
 	case o.deadline:
 		return &harness.Error{Kind: harness.ErrTimeout, Msg: fmt.Sprintf("no result within %s", o.timeout), Meta: meta}
 	case !o.started:
-		return &harness.Error{Kind: harness.ErrUnsupported, Msg: "start " + filepath.Base(o.binary), Meta: meta, Err: o.RunErr}
+		return &harness.Error{Kind: startFailureKind(o.RunErr), Msg: "start " + filepath.Base(o.binary), Meta: meta, Err: o.RunErr}
 	}
 	return nil
+}
+
+// startFailureKind classifies an error that kept the harness from starting.
+// A binary that is missing, not executable or (on unix) not a program, or a
+// platform that cannot start processes, fails the same way on every
+// attempt, so it is ErrUnsupported. Anything else, such as fork
+// failing with EAGAIN or ENOMEM, or pipe creation hitting EMFILE or ENFILE
+// when many harnesses run at once, may pass on another attempt and is
+// ErrProcess.
+func startFailureKind(err error) harness.ErrorKind {
+	switch {
+	case errors.Is(err, exec.ErrNotFound),
+		errors.Is(err, exec.ErrDot),
+		errors.Is(err, fs.ErrNotExist),
+		errors.Is(err, fs.ErrPermission),
+		errors.Is(err, errors.ErrUnsupported),
+		permanentStartError(err):
+		return harness.ErrUnsupported
+	}
+	return harness.ErrProcess
 }
 
 // ResolveBinary returns binary, or def if binary is empty. A relative path
