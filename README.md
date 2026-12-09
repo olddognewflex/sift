@@ -210,8 +210,8 @@ Machine-readable JSON artifacts accompany Markdown reports to support integratio
 ## CLI
 
 ```bash
-make build                      # builds bin/sift (Go 1.27+)
-make install                    # installs sift into $(go env GOPATH)/bin
+make build                      # builds bin/sift (Go 1.27+), stamped with git describe
+make install                    # installs sift into $(go env GOPATH)/bin, stamped likewise
 sift init                       # writes a documented sift.yaml with defaults
 sift audit .                    # runs a full audit of the Git repository
 sift audit . --dirty=include    # audits uncommitted changes too (default: refuse)
@@ -286,6 +286,7 @@ The MVP (Phase 1) is implemented:
 What's built and what isn't: [docs/architecture.md](docs/architecture.md).
 Key decisions: [docs/decisions/](docs/decisions/).
 Artifact JSON Schemas: [schemas/](schemas/).
+Versions and release tagging: [docs/releasing.md](docs/releasing.md).
 
 Requirements: Git, and either Claude Code 2.1.311 or later or Kiro CLI 2.34.2 or later on `PATH`, signed in. Select the harness with `harness.name` (`claude-code` or `kiro`) in `sift.yaml`.
 
