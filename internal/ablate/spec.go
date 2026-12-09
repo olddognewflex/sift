@@ -29,27 +29,36 @@ func Defaults() contract.AblationSpec {
 }
 
 // ParseSpec decodes a YAML ablation spec over Defaults, strictly, and
-// validates it. Unknown fields, duplicate keys, explicit nulls and a
-// second non-empty document are rejected. A list in the spec replaces the
+// validates it. Unknown fields, duplicate keys, explicit nulls and any
+// non-empty or malformed trailing document are rejected; empty trailing
+// documents (bare "---") are allowed. A list in the spec replaces the
 // default list.
 func ParseSpec(data []byte) (contract.AblationSpec, error) {
 	fail := func(err error) (contract.AblationSpec, error) {
 		return contract.AblationSpec{}, fmt.Errorf("ablation spec: %w", err)
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var doc, extra yaml.Node
+	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return fail(errors.New("empty"))
 		}
 		return fail(err)
 	}
-	switch err := dec.Decode(&extra); {
-	case errors.Is(err, io.EOF), err == nil && empty(&extra):
-	case err != nil:
-		return fail(fmt.Errorf("second YAML document: %w", err))
-	default:
-		return fail(errors.New("more than one YAML document"))
+	// Every trailing document must be empty, not just the first: an empty
+	// one must not hide a later spec that would be silently ignored.
+	for n := 2; ; n++ {
+		var extra yaml.Node
+		err := dec.Decode(&extra)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fail(fmt.Errorf("YAML document %d: %w", n, err))
+		}
+		if !empty(&extra) {
+			return fail(fmt.Errorf("more than one YAML document (document %d is not empty)", n))
+		}
 	}
 	if err := rejectNulls(&doc); err != nil {
 		return fail(err)

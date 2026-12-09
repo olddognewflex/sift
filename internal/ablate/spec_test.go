@@ -219,7 +219,10 @@ func TestParseSpecRejects(t *testing.T) {
 		{"empty argument", replace("command: [go, test, ./...]", "command: [go, \"\"]"), "has an empty argument"},
 		{"fractional schema version", replace("schema_version: 1", "schema_version: 1.9"), "1.9 (float64) is not a whole number"},
 		{"string replicates", validSpec + "replicates: \"3\"\n", "(string) is not a whole number"},
-		{"second document with a syntax error", validSpec + "---\n[\n", "second YAML document"},
+		{"second document with a syntax error", validSpec + "---\n[\n", "YAML document 2"},
+		{"non-empty document after an empty one", validSpec + "---\n---\nreplicates: 10\n", "document 3 is not empty"},
+		{"malformed document after an empty one", validSpec + "---\n---\n[\n", "YAML document 3"},
+		{"non-empty document after several empty ones", validSpec + "---\n---\n---\nkind: ablation_spec\n", "document 4 is not empty"},
 		{"margin above the rubric total", validSpec + "rule:\n  min_margin: 5\n", "exceeds task add-flag's rubric total 4"},
 		{"reversed kind pair", validSpec + "rule:\n  compare: [[B, A]]\n", "B's kinds"},
 		{"too many conditions", validSpec + "conditions:\n" + manyConditions(9) + "rule:\n  compare: [[A, B]]\n", "conditions: has 9 entries"},
@@ -256,8 +259,10 @@ func manyConditions(n int) string {
 }
 
 func TestParseSpecAcceptsTrailingDocumentMarker(t *testing.T) {
-	if _, err := ParseSpec([]byte(validSpec + "---\n")); err != nil {
-		t.Fatal(err)
+	for _, tail := range []string{"---\n", "---\n---\n", "---\n---\n---\n"} {
+		if _, err := ParseSpec([]byte(validSpec + tail)); err != nil {
+			t.Fatalf("tail %q: %v", tail, err)
+		}
 	}
 }
 
