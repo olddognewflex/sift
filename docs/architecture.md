@@ -88,6 +88,7 @@ The audit run is only read. A verify run's task graph is
 | `internal/audit` | Orchestrator for audit (`Run`) and verify (`Verify`) runs: scheduler, task implementations, retries, run state |
 | `internal/report` | Deterministic Markdown reports from persisted artifacts (four audit reports, or `verification.md` for a verify run), and the issue body for one finding |
 | `internal/export` | `sift export`: finding fingerprints, target selection (probing `tkt cfg` in the audited repository), Markdown issue documents in `tkt apply` format, tickets created and labelled with the tkt CLI, cross-run ticket reuse from other runs' export indexes (tkt exports serialized per repository), the export index, and links from locations to the audited commit on the repository's `origin` remote (runs of a clean commit only) |
+| `internal/ablate` | Experimental `sift ablate` (ADR 0009, in progress): strict YAML parsing of the ablation spec over its defaults |
 | `internal/bench` | Benchmark (ADR 0008, `docs/benchmark.md`): offline, pure scoring (answer keys, fixture loading and digests, observations from a run, matching rules, precision and recall); the live driver (estimate, per-audit budget check, a per-execution budget guard shared by every audit, one `audit.Run` per fixture and trial, interruptible); results files, rescoring, and comparison with the committed baseline. The live run is the `SIFT_BENCH=1` test `TestBenchLive` (`make bench`) |
 
 There is only one interface that real code substitutes:
@@ -131,6 +132,11 @@ states at the audit, and `verification.json` is the canonical outcome
 record. A selected finding without a record is `unverified`. The link from
 an audit run to its verify runs is derived by scanning manifests, never
 stored.
+
+The ablation spec (`AblationSpec`, kind `ablation_spec`, ADR 0009) is the
+one contract a person writes. It is YAML with no `run_id`, decoded through
+the same Go types (`yaml` tags match the `json` ones) with unknown fields
+rejected, and its schema is `schemas/ablation-spec.schema.json`.
 
 Published JSON Schemas live in `schemas/`, generated from the Go types (`make
 schemas`). A test fails if they drift.
