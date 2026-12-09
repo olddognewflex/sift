@@ -9,6 +9,7 @@ package export
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,16 +188,34 @@ func TestRunConcurrentTktExportsOfTwoRunsOfOneRepoCreateOnce(t *testing.T) {
 // Without the repository lock, the barrier above makes both exports file
 // tickets (or trip over each other's pending creates), so the test above
 // can fail.
+//
+// The lockedHook barrier alone runs before priorTickets, so a slow export
+// could still read the other's finished index. The control therefore also
+// holds each export's first tkt create until both exports have reached
+// one, which is after both have read the other runs' indexes.
 func TestTwoRunBarrierDetectsMissingRepoLock(t *testing.T) {
 	acquireRepoLock = func(context.Context, string, string, func()) (func(), error) { return func() {}, nil }
 	t.Cleanup(func() { acquireRepoLock = lockRepo })
-	runs, log := tktRuns(t, counterCreate(t), "repo", "repo")
+	arrivals := t.TempDir()
+	runs, log := tktRuns(t, createBarrier(arrivals, 2)+"; "+counterCreate(t), "repo", "repo")
 	for i := range 3 {
 		if n, err := exportTwoRunsAtOnce(t, runs, log); n == 3 && err == nil {
 			t.Fatalf("iteration %d: 3 creates without the repository lock; the barrier no longer races the exports", i)
 		}
 		resetExports(t, runs, log)
+		entries, err := os.ReadDir(arrivals)
+		mustT(t, err)
+		for _, e := range entries {
+			mustT(t, os.Remove(filepath.Join(arrivals, e.Name())))
+		}
 	}
+}
+
+// createBarrier is shell for the fake tkt create that records its arrival
+// in dir and waits, up to 5s, until n creates have arrived. An export that
+// fails before creating anything leaves the other to time out, not hang.
+func createBarrier(dir string, n int) string {
+	return fmt.Sprintf(`touch '%[1]s'/$$; i=0; while [ $(ls '%[1]s' | wc -l) -lt %[2]d ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done`, dir, n)
 }
 
 // holdExport starts a writing tkt export of run and returns once it is

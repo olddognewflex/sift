@@ -85,6 +85,13 @@ func flockWait(ctx context.Context, f *os.File, how int, waiting func()) (func()
 		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
 		switch {
 		case err == nil:
+			// select may pick the timer over a cancellation that became
+			// ready with it; a cancelled export must not go on holding
+			// the lock.
+			if err := ctx.Err(); err != nil {
+				f.Close() // closing releases the lock
+				return nil, err
+			}
 			return func() {
 				syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 				f.Close() // closing releases the lock too
