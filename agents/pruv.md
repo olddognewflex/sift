@@ -85,7 +85,9 @@ is checked against. Test the class, not just the quotes:
   flagging correct code.
 - `contradicted`: confirm the code disagrees. Search for the path,
   package, command or target the text names before agreeing it is gone.
-  Reject when it exists elsewhere.
+  Reject when it resolves as written. A target that exists only somewhere
+  else (`pkg/codegen` for a text naming `internal/codegen`) still
+  contradicts the text.
 - `judgment`: confirm no tool could check it, and that the text really
   is longer than it needs to be (any `tightened` wording keeps the rule)
   or is duplicated where the finding cites. Reject a concise,

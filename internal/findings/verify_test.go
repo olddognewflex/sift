@@ -224,6 +224,70 @@ func TestVerifyGate(t *testing.T) {
 	}
 }
 
+// Two cited copies of a rule (a duplication finding) where one copy is
+// deleted must read as a change, while moved or merely shifted text
+// stands.
+func TestDistinct(t *testing.T) {
+	const rule, other = "Prefer small, reviewable changes.", "Run make lint before you push."
+	dup := []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 3, rule)}
+	cases := []struct {
+		name  string
+		files map[string]string
+		ev    []contract.Evidence
+		want  []contract.CheckStatus
+	}{
+		{"copy deleted", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + other + "\n"},
+			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckMismatch}},
+		{"file of a copy deleted", map[string]string{"AGENTS.md": "# A\n" + rule + "\n"},
+			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckMismatch}},
+		{"both copies kept", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + rule + "\n"},
+			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckVerified}},
+		{"genuine move", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "docs/rules.md": other + "\n"},
+			[]contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 3, other)},
+			[]contract.CheckStatus{contract.CheckVerified, contract.CheckRelocated}},
+		// Both copies are in one file and still there, but the first one's
+		// nearest match is now at the second one's lines.
+		{"both copies kept, shifted onto each other", map[string]string{"AGENTS.md": "a\nb\nc\nd\n" + rule + "\ne\nf\ng\n" + rule + "\n"},
+			[]contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 5, 5, rule)},
+			[]contract.CheckStatus{contract.CheckRelocated, contract.CheckVerified}},
+		// Overlapping citations of the same audited lines are one
+		// occurrence, so landing on the same new lines is no removal.
+		{"same lines cited twice, shifted", map[string]string{"AGENTS.md": "# A\n\n" + other + "\n" + rule + "\n"},
+			[]contract.Evidence{src("AGENTS.md", 2, 3, other+"\n"+rule), src("AGENTS.md", 3, 3, rule)},
+			[]contract.CheckStatus{contract.CheckRelocated, contract.CheckRelocated}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := snapshotOf(t, c.files)
+			rels := make([]contract.Relocation, len(c.ev))
+			for i, e := range c.ev {
+				rels[i] = Relocate(dir, e)
+				rels[i].Index = i
+			}
+			Distinct(dir, c.ev, rels)
+			for i, r := range rels {
+				if r.Status != c.want[i] || r.Index != i {
+					t.Errorf("item %d = %s (%s), want %s", i, r.Status, r.Detail, c.want[i])
+				}
+			}
+			if c.want[1] == contract.CheckMismatch && !strings.Contains(rels[1].Detail, "evidence item 1 cites") {
+				t.Errorf("detail %q does not name the surviving occurrence", rels[1].Detail)
+			}
+		})
+	}
+	// The deletion is a fix when Pruv says so; without Distinct it was not.
+	dir := snapshotOf(t, cases[0].files)
+	rels := []contract.Relocation{Relocate(dir, dup[0]), Relocate(dir, dup[1])}
+	reject := &contract.ValidationDecision{Verdict: contract.VerdictReject}
+	if got, _ := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeCannotTell {
+		t.Fatalf("before Distinct: VerifyGate = %s, want cannot_tell", got)
+	}
+	Distinct(dir, dup, rels)
+	if got, reason := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeFixed {
+		t.Fatalf("VerifyGate = %s (%q), want fixed", got, reason)
+	}
+}
+
 // A short cited excerpt that merely shifted down a line must not read as
 // changed code: a reject would otherwise become fixed.
 func TestShortExcerptShiftIsNotAFix(t *testing.T) {

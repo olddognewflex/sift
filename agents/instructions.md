@@ -78,6 +78,8 @@ support.
 - Report at most the number of findings given in the task input. Order
   them: `contradicted`, then `restates_code` and `enforceable` by size,
   largest first, then `judgment`. Auto-loaded files before on-demand ones.
+  When more claims qualify than the cap allows, list each one you left
+  out in `limitations` with its file, lines and class.
 - Do not report a concise judgment call; keeping it needs no action.
 - Code defects, architecture and style are other reviewers' work. Report
   only on the agent-facing text.

@@ -2,10 +2,12 @@ package findings
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/olddognewflex/sift/internal/contract"
 )
@@ -72,6 +74,49 @@ func Relocate(snapshotDir string, e contract.Evidence) contract.Relocation {
 		c.Detail += fmt.Sprintf("; the excerpt matches %d place(s) in the snapshot, so it was not relocated", len(matches))
 	}
 	return contract.Relocation{EvidenceCheck: c}
+}
+
+// Distinct marks the cited items whose relocation landed on an occurrence
+// another item, citing other lines, already accounts for. When one of two
+// cited copies of a text is deleted, Relocate maps the deleted copy onto
+// the survivor, its only match, and the deletion would read as no change.
+// Items verified in place claim their cited lines first, then relocated
+// items claim theirs in index order. A relocated item whose lines fall
+// within lines already claimed is marked mismatch when its excerpt now
+// occurs once in the snapshot: two audited occurrences became one. A
+// genuine move lands on unclaimed lines and stands. rels is modified in
+// place, by index with evidence.
+func Distinct(snapshotDir string, evidence []contract.Evidence, rels []contract.Relocation) {
+	type claim struct {
+		i          int
+		path       string
+		start, end int
+	}
+	var claims []claim
+	for i, r := range rels {
+		if e := evidence[i]; r.Status == contract.CheckVerified && e.Kind == contract.EvidenceSource {
+			claims = append(claims, claim{i, e.Path, e.StartLine, e.EndLine})
+		}
+	}
+	for i, r := range rels {
+		if r.Status != contract.CheckRelocated {
+			continue
+		}
+		e, c := evidence[i], claim{i, cmp.Or(r.ActualPath, evidence[i].Path), r.ActualStartLine, r.ActualEndLine}
+		at := slices.IndexFunc(claims, func(k claim) bool {
+			o := evidence[k.i] // the same audited lines are one occurrence
+			return k.path == c.path && k.start <= c.start && c.end <= k.end &&
+				!(o.Path == e.Path && o.StartLine <= e.EndLine && e.StartLine <= o.EndLine)
+		})
+		if at < 0 {
+			claims = append(claims, c)
+			continue
+		}
+		if m, err := searchSnapshot(snapshotDir, normalize(e.Excerpt)); err == nil && len(m) == 1 {
+			rels[i] = contract.Relocation{EvidenceCheck: contract.EvidenceCheck{Index: r.Index, Status: contract.CheckMismatch,
+				Detail: fmt.Sprintf("excerpt no longer at cited %s:%d-%d; its only match, at %s:%d-%d, is the occurrence evidence item %d cites, so this occurrence was removed", e.Path, e.StartLine, e.EndLine, c.path, c.start, c.end, claims[at].i+1)}}
+		}
+	}
 }
 
 // PriorMatches counts the places an evidence item's normalized excerpt

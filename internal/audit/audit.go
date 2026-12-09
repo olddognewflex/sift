@@ -438,16 +438,26 @@ func (a *auditor) runReview(ctx context.Context, reviewer string) error {
 
 // instructionInventory reads the inventory artifact back from disk (the
 // stage boundary is the artifact). With no text file to read, the
-// instructions review has nothing to do and is skipped.
+// instructions review has nothing to do and is skipped; the reason names
+// any binary or oversized file, since no reviewer will record it as
+// unreviewed.
 func (a *auditor) instructionInventory() (*contract.InstructionInventory, error) {
 	var inv contract.InstructionInventory
 	if err := a.run.ReadJSON(storage.InstructionInventoryFile, &inv); err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(inv.Files, func(f contract.InstructionFile) bool { return f.Content == contract.ContentText }) {
-		return nil, &Skipped{Reason: fmt.Sprintf("no agent-facing text file was inventoried (%s), so there was nothing to review", storage.InstructionInventoryFile)}
+	var unread []string
+	for _, f := range inv.Files {
+		if f.Content == contract.ContentText {
+			return &inv, nil
+		}
+		unread = append(unread, fmt.Sprintf("%s (%s)", f.Path, f.Content))
 	}
-	return &inv, nil
+	reason := fmt.Sprintf("no agent-facing text file was inventoried (%s), so there was nothing to review", storage.InstructionInventoryFile)
+	if len(unread) > 0 {
+		reason += fmt.Sprintf("; %d inventoried file(s) were not read and are unreviewed: %s", len(unread), strings.Join(unread, ", "))
+	}
+	return nil, &Skipped{Reason: reason}
 }
 
 func (a *auditor) runValidation(ctx context.Context) error {

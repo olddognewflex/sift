@@ -90,6 +90,30 @@ func TestInstructionsReviewerSkippedWithEmptyInventory(t *testing.T) {
 	}
 }
 
+// An inventory of only unreadable files is skipped like an empty one,
+// but the skip names the files, since no reviewer records them.
+func TestInstructionsReviewerSkipNamesUnreadFiles(t *testing.T) {
+	e := newEnv(t)
+	e.repo = testutil.GitRepo(t, map[string]string{"go.mod": "module example.com/stats\n", "stats.go": testutil.StatsSource, "AGENTS.md": "# Notes\x00\n"})
+	e.cfg.Audit.Reviewers = append(e.cfg.Audit.Reviewers, "instructions")
+	res, err := e.run(t, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := res.Manifest.Task("review-instructions")
+	if task.Status != contract.TaskSkipped || !strings.Contains(task.Error, "1 inventoried file(s) were not read and are unreviewed: AGENTS.md (binary)") {
+		t.Fatalf("task = %+v", task)
+	}
+	for _, c := range e.h.Calls() {
+		if c.Agent == "instructions" {
+			t.Fatal("the instructions agent ran with nothing to review")
+		}
+	}
+	if audit := readFile(t, res.Run.Path("report/"+report.ArchitectureAudit)); !strings.Contains(audit, "unreviewed: AGENTS.md (binary).") {
+		t.Errorf("limitations must name the unread file:\n%s", audit[:min(len(audit), 3000)])
+	}
+}
+
 func TestInstructionsReviewerClassifiesClaims(t *testing.T) {
 	e := newEnv(t)
 	e.repo = testutil.GitRepo(t, map[string]string{"go.mod": "module example.com/stats\n", "stats.go": testutil.StatsSource, "AGENTS.md": agentsMD})

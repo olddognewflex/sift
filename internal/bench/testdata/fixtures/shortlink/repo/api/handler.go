@@ -4,6 +4,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -36,8 +37,11 @@ type createResponse struct {
 }
 
 func create(s *store.Store, w http.ResponseWriter, r *http.Request) {
+	// Read the whole limited body, so an oversized one is refused even when
+	// a short JSON value starts it.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	var req createRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
+	if err != nil || json.Unmarshal(body, &req) != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
