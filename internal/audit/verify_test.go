@@ -176,7 +176,7 @@ func TestVerifyFixedAndStillPresent(t *testing.T) {
 		}
 	}
 	// The task graph is verification → report; Pruv is archived at v3.
-	if len(m.Tasks) != 2 || m.Tasks[0].ID != taskVerification || m.Tasks[1].ID != taskReport || !slices.Equal(m.Tasks[1].DependsOn, []string{taskVerification}) {
+	if len(m.Tasks) != 2 || m.Tasks[0].ID != taskVerification || m.Tasks[1].ID != contract.TaskReport || !slices.Equal(m.Tasks[1].DependsOn, []string{taskVerification}) {
 		t.Errorf("tasks = %+v", m.Tasks)
 	}
 	if len(m.Agents) != 1 || m.Agents[0].Name != "pruv" || m.Agents[0].Version != "3" || !res.Run.Exists("agents/pruv.md") {

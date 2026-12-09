@@ -364,6 +364,12 @@ type Policy struct {
 	Unenforced       []string `json:"unenforced"`
 }
 
+// TaskReport is the ID of the task that writes the report. It is the last
+// task of every run and depends on all the others, so it has not finished
+// when the run outcome is decided or the report is generated; see
+// Manifest.IncompleteTasks.
+const TaskReport = "report"
+
 type TaskState struct {
 	ID         string     `json:"id"`
 	DependsOn  []string   `json:"depends_on,omitempty"`
@@ -468,6 +474,20 @@ func (m *Manifest) Task(id string) *TaskState {
 		}
 	}
 	return nil
+}
+
+// IncompleteTasks returns, in order, the tasks that did not succeed,
+// leaving out the report task (TaskReport), which has not finished when
+// the run outcome is decided or the report is written, whatever status it
+// holds.
+func (m *Manifest) IncompleteTasks() []TaskState {
+	var out []TaskState
+	for _, t := range m.Tasks {
+		if t.ID != TaskReport && t.Status != TaskSucceeded {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // ---------------------------------------------------------------------------

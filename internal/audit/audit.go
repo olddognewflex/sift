@@ -43,7 +43,6 @@ const (
 	taskDiscovery  = "discovery"
 	taskPlan       = "plan"
 	taskValidation = "validation"
-	taskReport     = "report"
 
 	discoveryAgent = "discovery"
 	validatorAgent = "pruv"
@@ -299,7 +298,7 @@ func (a *auditor) initialize(ctx context.Context, st source.State, hinfo harness
 	for _, t := range a.tasks() {
 		a.m.Tasks = append(a.m.Tasks, contract.TaskState{ID: t.ID, DependsOn: t.deps(), Status: contract.TaskPending})
 	}
-	a.m.Tasks = append(a.m.Tasks, contract.TaskState{ID: taskReport, DependsOn: a.taskIDs(), Status: contract.TaskPending})
+	a.m.Tasks = append(a.m.Tasks, contract.TaskState{ID: contract.TaskReport, DependsOn: a.taskIDs(), Status: contract.TaskPending})
 	for _, name := range slices.Sorted(maps.Keys(a.defs)) {
 		d := a.defs[name]
 		model, _, _ := cfg.Limits(name)
@@ -815,7 +814,7 @@ func (a *auditor) finalize(ctx context.Context, repoRoot, before string) error {
 	now := a.opts.Now().UTC()
 	if err := a.update(func(m *contract.Manifest) error {
 		m.Status, m.Integrity = status, integrity
-		t := m.Task(taskReport)
+		t := m.Task(contract.TaskReport)
 		t.Status, t.StartedAt = contract.TaskRunning, &now
 		return nil
 	}); err != nil {
@@ -825,7 +824,7 @@ func (a *auditor) finalize(ctx context.Context, repoRoot, before string) error {
 	_, rerr := report.Generate(a.run, a.opts.Now)
 	end := a.opts.Now().UTC()
 	err := a.update(func(m *contract.Manifest) error {
-		t := m.Task(taskReport)
+		t := m.Task(contract.TaskReport)
 		t.EndedAt = &end
 		m.FinishedAt = &end
 		if rerr != nil {
@@ -838,7 +837,7 @@ func (a *auditor) finalize(ctx context.Context, repoRoot, before string) error {
 		return nil
 	})
 	final := a.manifest()
-	a.logf("[report] %s", final.Task(taskReport).Status)
+	a.logf("[report] %s", final.Task(contract.TaskReport).Status)
 	if rerr != nil {
 		return fmt.Errorf("generate report: %w", rerr)
 	}
@@ -860,10 +859,8 @@ func (a *auditor) status(ctx context.Context) contract.RunStatus {
 	if t := m.Task(taskDiscovery); t == nil || t.Status != contract.TaskSucceeded {
 		return contract.RunFailed
 	}
-	for _, t := range m.Tasks {
-		if t.ID != taskReport && t.Status != contract.TaskSucceeded {
-			return contract.RunPartial
-		}
+	if len(m.IncompleteTasks()) > 0 {
+		return contract.RunPartial
 	}
 	return contract.RunCompleted
 }
