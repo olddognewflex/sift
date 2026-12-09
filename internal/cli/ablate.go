@@ -41,6 +41,9 @@ stops after the freeze, and no agent or probe runs.`,
 				fmt.Fprintf(d.Stdout, "Run:     %s\nStatus:  %s\nSpec:    %s (sha256 %s)\nDetails: sift status --run %s\n",
 					res.Run.ID, res.Manifest.Status, res.Run.Path(a.SpecPath), a.SpecSHA256, res.Run.ID)
 			}
+			if err != nil && res == nil && cmd.Context().Err() != nil {
+				return &ExitCodeError{ExitInterrupted, fmt.Errorf("ablate interrupted before a run was created: %w", err)}
+			}
 			return err
 		},
 	}

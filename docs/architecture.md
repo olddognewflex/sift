@@ -139,7 +139,7 @@ one contract a person writes. It is YAML with no `run_id`, decoded through
 the same Go types (`yaml` tags match the `json` ones) with unknown fields
 rejected, and its schema is `schemas/ablation-spec.schema.json`.
 `sift ablate` copies the user's exact bytes to `ablation/spec.yaml`
-(read-only, never replaced) and records their SHA-256 in the manifest's
+(read-only, owner-only, never replaced) and records their SHA-256 in the manifest's
 `ablation` section (`AblationRun`) before anything executes.
 `ablate.LoadFrozen` is the only spec reader for later stages: it refuses a
 copy whose hash differs from the recorded one, so editing the original, or

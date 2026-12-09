@@ -2,8 +2,10 @@ package ablate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -49,8 +51,8 @@ func TestStartFreezesBeforeAnythingRuns(t *testing.T) {
 	if err != nil || string(got) != validSpec {
 		t.Fatalf("frozen copy differs from the user's bytes: %v\n%s", err, got)
 	}
-	if fi, err := os.Stat(res.Run.Path(a.SpecPath)); err != nil || fi.Mode().Perm()&0o222 != 0 {
-		t.Errorf("frozen copy is writable: %v %v", fi.Mode(), err)
+	if fi, err := os.Stat(res.Run.Path(a.SpecPath)); err != nil || fi.Mode().Perm()&0o277 != 0 {
+		t.Errorf("frozen copy is writable or not owner-only: %v %v", fi.Mode(), err)
 	}
 	if m.Status != contract.RunCompleted || len(m.Tasks) != 1 || m.Tasks[0].ID != "freeze" {
 		t.Errorf("manifest status %s, tasks %+v", m.Status, m.Tasks)
@@ -204,5 +206,75 @@ func TestLatestAuditSkipsAblationRuns(t *testing.T) {
 	store := storage.Store{Root: filepath.Dir(res.Run.Dir)}
 	if run, err := store.LatestAudit(); err == nil {
 		t.Errorf("LatestAudit returned ablation run %s", run.ID)
+	}
+}
+
+// startWith runs Start on a fixture repository, calling hook on the
+// n-th call of the clock (1: before the run is created; 2: before the
+// run is finalized).
+func startWith(t *testing.T, ctx context.Context, hook func(call int, store storage.Store)) (*Result, storage.Store, error) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "spec.yaml")
+	if err := os.WriteFile(path, []byte(validSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := storage.Store{Root: filepath.Join(dir, "runs")}
+	calls := 0
+	res, err := Start(ctx, Options{
+		SpecPath: path, RepoPath: testutil.StatsRepo(t), Config: config.Default(),
+		Store: store, AllowExec: true, SiftVersion: "test",
+		Now: func() time.Time { calls++; hook(calls, store); return clock },
+	})
+	return res, store, err
+}
+
+func TestStartCanceledBeforeRunCreatesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res, store, err := startWith(t, ctx, func(call int, _ storage.Store) {
+		if call == 1 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || res != nil {
+		t.Fatalf("Start = %v, %v; want context.Canceled and no result", res, err)
+	}
+	if ids, _ := store.List(); len(ids) != 0 {
+		t.Errorf("canceled start left runs %v", ids)
+	}
+}
+
+func TestStartReportsPersistedManifestWhenFinalWriteFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a non-root POSIX user so a read-only directory refuses writes")
+	}
+	var runDir string
+	res, store, err := startWith(t, context.Background(), func(call int, store storage.Store) {
+		if call != 2 {
+			return
+		}
+		ids, _ := store.List()
+		runDir = filepath.Join(store.Root, ids[0])
+		if err := os.Chmod(runDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if runDir != "" {
+		t.Cleanup(func() { os.Chmod(runDir, 0o755) })
+	}
+	if err == nil || res == nil {
+		t.Fatalf("Start = %v, %v; want a result and the write error", res, err)
+	}
+	run, oerr := store.Open(res.Run.ID)
+	if oerr != nil {
+		t.Fatal(oerr)
+	}
+	disk, merr := run.Manifest()
+	if merr != nil {
+		t.Fatal(merr)
+	}
+	if res.Manifest.Status != disk.Status || disk.Status != contract.RunRunning {
+		t.Errorf("reported status %s, on disk %s; want both %s", res.Manifest.Status, disk.Status, contract.RunRunning)
 	}
 }

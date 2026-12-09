@@ -81,11 +81,20 @@ func Start(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Canceled before the run exists: create nothing.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	run, err := opts.Store.Create(id)
 	if err != nil {
 		return nil, err
 	}
 	spec, frozen, err := Freeze(run, data, now)
+	if err == nil {
+		// Canceled during the freeze: the manifest is not written yet,
+		// so the run is uncommitted and is removed like a failed freeze.
+		err = ctx.Err()
+	}
 	if err != nil {
 		// No manifest yet, so the directory is not a run; remove it.
 		os.RemoveAll(run.Dir)
@@ -121,16 +130,20 @@ func Start(ctx context.Context, opts Options) (*Result, error) {
 		}},
 		Ablation: &frozen,
 	}
-	// The hash is on disk before anything else happens in the run.
+	// The hash is on disk before anything else happens in the run. Once
+	// it is, the freeze is complete: nothing after it can be interrupted
+	// part-way, so the run is finalized as completed.
 	if err := run.WriteJSON(storage.ManifestFile, &m); err != nil {
 		os.RemoveAll(run.Dir)
 		return nil, err
 	}
+	persisted := m
 	end := opts.Now().UTC()
 	m.Status, m.UpdatedAt, m.FinishedAt = contract.RunCompleted, end, &end
 	m.Warnings = append(m.Warnings, "experimental: the run stops after freezing the spec; replicates, grading and the scorecard are not implemented yet")
 	if err := run.WriteJSON(storage.ManifestFile, &m); err != nil {
-		return &Result{Run: run, Manifest: m, Spec: spec}, err
+		// Report the manifest on disk, which still says running.
+		return &Result{Run: run, Manifest: persisted, Spec: spec}, err
 	}
 	return &Result{Run: run, Manifest: m, Spec: spec}, nil
 }
