@@ -232,7 +232,10 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   classification is invalid output and is retried with feedback, like a
   claim from a reviewer of another category. Pruv rejects a claim whose
   class is wrong (for `restates_code`, when the cited code does not
-  really encode it). Its citations are
+  really encode it). A `judgment` finding is about length or
+  duplication, not the rule, so verification resolves it once the text
+  is tightened or deduplicated, though the rule and class remain. Its
+  citations are
   ordinary source evidence marked `cites: instruction` or `cites: code`,
   checked like any other. Every class cites the instruction lines; every
   class but `judgment` also cites the code that restates, could enforce,

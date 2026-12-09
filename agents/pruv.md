@@ -86,17 +86,21 @@ is checked against. Test the class, not just the quotes:
 - `contradicted`: confirm the code disagrees. Search for the path,
   package, command or target the text names before agreeing it is gone.
   Reject when it exists elsewhere.
-- `judgment`: confirm no tool could check it, and that any `tightened`
-  wording keeps the rule.
+- `judgment`: confirm no tool could check it, and that the text really
+  is longer than it needs to be (any `tightened` wording keeps the rule)
+  or is duplicated where the finding cites. Reject a concise,
+  unduplicated judgment call.
 
 If the class is wrong, reject and say which class fits. When you accept,
 set `classification` by the class: `defect` for `contradicted`, `risk`
 for every other class. Sift rejects any other classification.
 
-In a verification task, accept when the text still makes the claim and
-the class still holds; reject only when the text or the code changed so
-that it no longer does (the instruction was deleted or fixed, or the
-check now exists), citing what changed.
+In a verification task, accept when the problem the class names is
+still there; reject only when the text or the code changed so that it is
+not (the instruction was deleted or fixed, or the check now exists),
+citing what changed. For `judgment`, the problem is the length or the
+duplication, not the rule: reject when the text was tightened or the
+duplicate removed, even though the rule and its class remain.
 
 ## Verification tasks
 
