@@ -507,8 +507,24 @@ func (m Manifest) Validate() error {
 	if m.Cost != nil {
 		m.Cost.validate(&p, "cost")
 	}
+	if a := m.Ablation; a != nil {
+		if m.Verifies != nil {
+			p.add("ablation", "a run cannot both verify and ablate")
+		}
+		if !ValidRelPath(a.SpecPath) {
+			p.add("ablation.spec_path", "%q is not a clean run-relative path", a.SpecPath)
+		}
+		if !sha256Pattern.MatchString(a.SpecSHA256) {
+			p.add("ablation.spec_sha256", "%q is not a lowercase hex SHA-256", a.SpecSHA256)
+		}
+		if a.FrozenAt.IsZero() {
+			p.add("ablation.frozen_at", "required")
+		}
+	}
 	return p.err()
 }
+
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (c RunCost) validate(p *problems, field string) {
 	e, a := c.Estimate, c.Actual

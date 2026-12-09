@@ -2,6 +2,29 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "properties": {
+    "ablation": {
+      "additionalProperties": false,
+      "properties": {
+        "frozen_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "spec_path": {
+          "description": "Run-relative path of the frozen spec: the user's bytes, unchanged.",
+          "type": "string"
+        },
+        "spec_sha256": {
+          "description": "SHA-256 of the frozen spec, recorded when it was frozen.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec_path",
+        "spec_sha256",
+        "frozen_at"
+      ],
+      "type": "object"
+    },
     "agents": {
       "items": {
         "additionalProperties": false,

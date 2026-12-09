@@ -419,6 +419,18 @@ type Manifest struct {
 	// Cost is the pre-run estimate and the spend observed; absent in runs
 	// recorded before cost estimates existed.
 	Cost *RunCost `json:"cost,omitempty"`
+	// Ablation is set on `sift ablate` runs (ADR 0009) and absent on audit
+	// and verify runs.
+	Ablation *AblationRun `json:"ablation,omitempty"`
+}
+
+// AblationRun is an ablation run's manifest section. The frozen spec and
+// its hash are recorded before anything executes; later stages read only
+// that copy, after checking the hash.
+type AblationRun struct {
+	SpecPath   string    `json:"spec_path" desc:"Run-relative path of the frozen spec: the user's bytes, unchanged."`
+	SpecSHA256 string    `json:"spec_sha256" desc:"SHA-256 of the frozen spec, recorded when it was frozen."`
+	FrozenAt   time.Time `json:"frozen_at"`
 }
 
 // CostRates are the configured per-unit rates a cost estimate was computed
