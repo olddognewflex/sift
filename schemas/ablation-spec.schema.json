@@ -1,0 +1,243 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "conditions": {
+      "description": "Instruction conditions. Default A, B and C, defined by inventory kind (ADR 0009 §5).",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "description": "Globs over inventoried instruction paths to keep: * matches within a segment, ** matches whole segments. [] keeps none. Omit only for A, B or C, which are then defined by inventory kind.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "judge": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "enum": [
+            "claude-code",
+            "kiro"
+          ],
+          "type": "string"
+        },
+        "model": {
+          "description": "Must differ from task_model after NormalizeModel; Kiro's auto is refused.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "harness",
+        "model"
+      ],
+      "type": "object"
+    },
+    "kind": {
+      "description": "Always ablation_spec.",
+      "type": "string"
+    },
+    "replicates": {
+      "description": "Fresh replicates per task and condition. Default 3.",
+      "type": "integer"
+    },
+    "rule": {
+      "additionalProperties": false,
+      "properties": {
+        "compare": {
+          "description": "Pairs [larger, smaller]: the larger condition's file set must strictly contain the smaller's. Default [[A, B], [B, C]].",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "metric": {
+          "description": "Default median.",
+          "enum": [
+            "median"
+          ],
+          "type": "string"
+        },
+        "min_margin": {
+          "description": "Rubric points by which the larger's median must beat the smaller's for keep. Default 2.",
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "schema_version": {
+      "description": "Always 1.",
+      "type": "integer"
+    },
+    "task_model": {
+      "description": "Model the task agents run, in the task harness's naming. Required: it decides the results.",
+      "type": "string"
+    },
+    "tasks": {
+      "description": "One or two tasks.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "base_revision": {
+            "description": "Full commit ID (40 or 64 lowercase hex digits) the task's conditions are derived from; a branch name could move after the spec is frozen.",
+            "type": "string"
+          },
+          "hidden_files": {
+            "description": "Files injected after the agent exits, so it never sees them.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "max_budget_usd": {
+            "description": "Spending limit of one task run.",
+            "type": "number"
+          },
+          "probe_env": {
+            "description": "Environment variable names passed through to probes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "probe_owned_files": {
+            "description": "Paths restored from the base revision before probes run.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "probes": {
+            "description": "Commands Sift runs against the result, in a sandbox; they need --allow-exec.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "base_expect": {
+                  "description": "Result on the unmodified base, checked before any agent runs.",
+                  "enum": [
+                    "pass",
+                    "fail"
+                  ],
+                  "type": "string"
+                },
+                "command": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "timeout": {
+                  "description": "Go duration.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "command",
+                "base_expect",
+                "timeout"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "read_only_cache_paths": {
+            "description": "Clean absolute or ~/ paths probes may read, such as the Go module cache; never / or ~ itself.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rubric": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "number"
+                },
+                "probe": {
+                  "description": "Name of the probe that awards this criterion's points.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "description",
+                "points"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "timeout": {
+            "description": "Wall-clock limit of one task run, as a Go duration such as 20m.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "base_revision",
+          "timeout",
+          "max_budget_usd",
+          "rubric"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "schema_version",
+    "task_model",
+    "judge",
+    "tasks"
+  ],
+  "title": "Sift ablation spec",
+  "type": "object"
+}
