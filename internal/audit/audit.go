@@ -351,7 +351,12 @@ func (a *auditor) tasks() []Task {
 	for _, r := range cfg.Audit.Reviewers {
 		id := reviewTaskID(r)
 		reviews = append(reviews, id)
-		tasks = append(tasks, Task{ID: id, Needs: []string{taskPlan}, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
+		needs := []string{taskPlan}
+		if contract.Category(r) == contract.CategoryInstructions {
+			// The instructions reviewer is fed the inventory artifact.
+			needs = append(needs, taskInventory)
+		}
+		tasks = append(tasks, Task{ID: id, Needs: needs, Run: func(ctx context.Context) error { return a.runReview(ctx, r) }})
 	}
 	tasks = append(tasks, Task{ID: taskValidation, Needs: []string{taskPlan}, After: reviews, Run: a.runValidation})
 	return tasks
@@ -409,8 +414,15 @@ func (a *auditor) runReview(ctx context.Context, reviewer string) error {
 			task = t
 		}
 	}
+	var inv *contract.InstructionInventory
+	if task.Category == contract.CategoryInstructions {
+		var err error
+		if inv, err = a.instructionInventory(); err != nil {
+			return err
+		}
+	}
 	max := a.plan.MaxFindingsPerRun
-	rep, err := execute[contract.ReviewReport](ctx, a, task.ID, task.ID, a.defs[reviewer], reviewPrompt(a.revision, task, max, a.discovery, a.limits(reviewer)), a.schemas["review"],
+	rep, err := execute[contract.ReviewReport](ctx, a, task.ID, task.ID, a.defs[reviewer], reviewPrompt(a.revision, task, max, a.discovery, inv, a.limits(reviewer)), a.schemas["review"],
 		func(r contract.ReviewReport) error { return r.CheckCategory(task.Category) })
 	if err != nil {
 		return err
@@ -422,6 +434,30 @@ func (a *auditor) runReview(ctx context.Context, reviewer string) error {
 	return a.writeArtifact(task.ID, fmt.Sprintf(storage.ReviewFilePattn, reviewer), &contract.Review{
 		Header: contract.NewHeader(contract.KindReview, a.run.ID), TaskID: task.ID, Agent: reviewer, Category: task.Category, Report: rep,
 	})
+}
+
+// instructionInventory reads the inventory artifact back from disk (the
+// stage boundary is the artifact). With no text file to read, the
+// instructions review has nothing to do and is skipped; the reason names
+// any binary or oversized file, since no reviewer will record it as
+// unreviewed.
+func (a *auditor) instructionInventory() (*contract.InstructionInventory, error) {
+	var inv contract.InstructionInventory
+	if err := a.run.ReadJSON(storage.InstructionInventoryFile, &inv); err != nil {
+		return nil, err
+	}
+	var unread []string
+	for _, f := range inv.Files {
+		if f.Content == contract.ContentText {
+			return &inv, nil
+		}
+		unread = append(unread, fmt.Sprintf("%s (%s)", f.Path, f.Content))
+	}
+	reason := fmt.Sprintf("no agent-facing text file was inventoried (%s), so there was nothing to review", storage.InstructionInventoryFile)
+	if len(unread) > 0 {
+		reason += fmt.Sprintf("; %d inventoried file(s) were not read and are unreviewed: %s", len(unread), strings.Join(unread, ", "))
+	}
+	return nil, &Skipped{Reason: reason}
 }
 
 func (a *auditor) runValidation(ctx context.Context) error {
@@ -515,7 +551,8 @@ func (a *auditor) collectCandidates() ([]contract.Finding, error) {
 func (a *auditor) validate(ctx context.Context, f contract.Finding) (contract.DecisionRecord, error) {
 	pruv := a.defs[validatorAgent]
 	rec := contract.DecisionRecord{FindingID: f.ID, Validator: pruv.Name, ValidatorVersion: pruv.Version}
-	dec, err := execute[contract.ValidationDecision](ctx, a, taskValidation, path.Join(taskValidation, f.ID), pruv, pruvPrompt(a.revision, f, a.discovery, a.limits(validatorAgent)), a.schemas[validatorAgent])
+	dec, err := execute[contract.ValidationDecision](ctx, a, taskValidation, path.Join(taskValidation, f.ID), pruv, pruvPrompt(a.revision, f, a.discovery, a.limits(validatorAgent)), a.schemas[validatorAgent],
+		func(d contract.ValidationDecision) error { return d.CheckInstruction(f.Instruction) })
 	if err != nil {
 		rec.Error = err.Error()
 		rec.FinalState, rec.GateReason = findings.Gate(f.EvidenceChecks, f.LocationChecks, nil, nil)
@@ -859,6 +896,11 @@ func (a *auditor) status(ctx context.Context) contract.RunStatus {
 	if t := m.Task(taskDiscovery); t == nil || t.Status != contract.TaskSucceeded {
 		return contract.RunFailed
 	}
+	// A skipped task is not a gap by itself (IncompleteTasks leaves it
+	// out). Either it skipped itself with nothing to do (Skipped), or the
+	// scheduler skipped it because a dependency did not succeed: a
+	// dependency that failed makes the run partial here, and one that
+	// skipped itself left nothing to do downstream either.
 	if len(m.IncompleteTasks()) > 0 {
 		return contract.RunPartial
 	}

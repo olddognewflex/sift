@@ -476,14 +476,19 @@ func (m *Manifest) Task(id string) *TaskState {
 	return nil
 }
 
-// IncompleteTasks returns, in order, the tasks that did not succeed,
-// leaving out the report task (TaskReport), which has not finished when
-// the run outcome is decided or the report is written, whatever status it
-// holds.
+// IncompleteTasks returns, in order, the tasks that left a gap in the
+// run: those that neither succeeded nor were skipped. It leaves out the
+// report task (TaskReport), which has not finished when the run outcome
+// is decided or the report is written, whatever status it holds.
+//
+// A skipped task is not a gap. It either skipped itself with nothing to
+// do, or the scheduler skipped it because a dependency did not succeed,
+// and then that dependency is incomplete itself (or skipped itself,
+// leaving nothing to do downstream either).
 func (m *Manifest) IncompleteTasks() []TaskState {
 	var out []TaskState
 	for _, t := range m.Tasks {
-		if t.ID != TaskReport && t.Status != TaskSucceeded {
+		if t.ID != TaskReport && t.Status != TaskSucceeded && t.Status != TaskSkipped {
 			out = append(out, t)
 		}
 	}

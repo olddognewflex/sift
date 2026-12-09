@@ -333,6 +333,18 @@ func (d ValidationDecision) Validate() error {
 	return p.err()
 }
 
+// CheckInstruction requires an accepted decision on a finding carrying
+// claim c to be classified as c's class maps (InstructionClass.Kind), so
+// the gate turns only a contradicted instruction into a confirmed defect.
+// A nil claim is not checked. Validate cannot check this: a decision does
+// not know its finding.
+func (d ValidationDecision) CheckInstruction(c *InstructionClaim) error {
+	if c == nil || d.Verdict != VerdictAccept || d.Classification == c.Class.Kind() {
+		return nil
+	}
+	return fmt.Errorf("classification: a %s instruction claim must be classified %s when accepted, not %s; reject it if the class is wrong", c.Class, c.Class.Kind(), d.Classification)
+}
+
 func (s DecisionSet) Validate() error {
 	var p problems
 	s.Header.validate(&p, KindDecisions)

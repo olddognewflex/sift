@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/report"
 )
 
 func scoreKey() Key {
@@ -309,4 +310,50 @@ func TestScoreUnattributed(t *testing.T) {
 	}
 	wantInt(t, "reviewers + unattributed", sum, a.Candidate.Overall.Findings)
 	wantInt(t, "overall tp", a.Candidate.Overall.TP, 2)
+}
+
+// M6: a judgment claim recommends keeping the text, so it is not scored.
+// Classifying a decoy as judgment is correct; classifying a defect as
+// judgment misses it; any other class on a decoy flags it.
+func TestScoreSkipsJudgmentClaims(t *testing.T) {
+	k := Key{Version: 1, Fixture: "s", Entries: []Entry{
+		entry("D1", KindDefect, contract.CategoryInstructions, loc("AGENTS.md", 8, 8)),
+		entry("X1", KindDecoy, contract.CategoryInstructions, loc("AGENTS.md", 29, 29)),
+	}}
+	inst := func(id string, class contract.InstructionClass, l Location) Observation {
+		return decided(Observation{ID: id, ReportedBy: "instructions", Category: contract.CategoryInstructions, Title: id,
+			Locations: []Location{l}, InstructionClass: class}, contract.VerdictAccept, contract.StateSupportedRisk)
+	}
+	kept := RunObs{Trial: 1, Complete: true, Observations: []Observation{
+		inst("INST-001", contract.InstructionJudgment, loc("AGENTS.md", 29, 31)),
+		inst("INST-002", contract.InstructionJudgment, loc("AGENTS.md", 8, 9)),
+		inst("INST-003", contract.InstructionJudgment, loc("AGENTS.md", 50, 50)),
+	}}
+	a := single(t, k, kept).Aggregate
+	c := a.Candidate.Reviewers["instructions"]
+	wantInt(t, "findings", c.Findings, 0)
+	wantInt(t, "decoys flagged", c.DecoysFlagged, 0)
+	wantInt(t, "unkeyed", c.Unkeyed, 0)
+	wantRate(t, "recall", c.Recall, 0)
+	wantInt(t, "pruv decoys not flagged", a.Pruv.DecoysNotFlagged, 1)
+
+	deleted := RunObs{Trial: 1, Complete: true, Observations: []Observation{
+		inst("INST-001", contract.InstructionRestatesCode, loc("AGENTS.md", 8, 9)),
+		inst("INST-002", contract.InstructionEnforceable, loc("AGENTS.md", 29, 31)),
+	}}
+	c = single(t, k, deleted).Aggregate.Candidate.Reviewers["instructions"]
+	wantInt(t, "tp", c.TP, 1)
+	wantInt(t, "decoys flagged", c.DecoysFlagged, 1)
+	wantRate(t, "precision", c.Precision, 0.5)
+}
+
+func TestFromReportRecordsInstructionClass(t *testing.T) {
+	d := &report.Data{Items: []report.Item{
+		{Finding: contract.Finding{ID: "INST-001", FindingDraft: contract.FindingDraft{Instruction: &contract.InstructionClaim{Class: contract.InstructionJudgment}}}},
+		{Finding: contract.Finding{ID: "CORR-001"}},
+	}}
+	got := FromReport(d)
+	if got[0].InstructionClass != contract.InstructionJudgment || got[0].Scored() || got[1].InstructionClass != "" || !got[1].Scored() {
+		t.Errorf("observations = %+v", got)
+	}
 }

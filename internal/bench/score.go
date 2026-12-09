@@ -195,7 +195,7 @@ func (s *Summary) add(key Key, run RunObs) {
 	if !run.Complete {
 		s.IncompleteRuns++
 	}
-	obs := run.Observations
+	obs := filter(run.Observations, Observation.Scored)
 	accepted := filter(obs, Observation.Accepted)
 	s.Unattributed += len(filter(obs, func(o Observation) bool { return s.Candidate.Reviewers[o.ReportedBy] == nil }))
 	for r, st := range s.Candidate.Reviewers {

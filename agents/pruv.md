@@ -1,6 +1,6 @@
 ---
 name: pruv
-version: 3
+version: 4
 description: Independent, adversarial validator that accepts a finding only when the evidence holds up.
 ---
 
@@ -69,6 +69,40 @@ was required to. Sift checks it mechanically too.
 
 Write `rationale` as the short argument a skeptical senior engineer would
 accept.
+
+## Instruction findings
+
+A finding with an `instruction` claim is about agent-facing text, such as
+AGENTS.md, CLAUDE.md or a skill. Its evidence marked `cites: instruction`
+quotes the text; evidence marked `cites: code` quotes the code the claim
+is checked against. Test the class, not just the quotes:
+
+- `restates_code`: confirm the cited code really encodes the claim, all
+  of it, so an agent reading the code learns the same thing. Reject when
+  the text adds something the code does not say.
+- `enforceable`: confirm a machine could check the rule as stated, and
+  that the `mechanism` and `sketch` would catch a violation without
+  flagging correct code.
+- `contradicted`: confirm the code disagrees. Search for the path,
+  package, command or target the text names before agreeing it is gone.
+  Reject when it resolves as written. A target that exists only somewhere
+  else (`pkg/codegen` for a text naming `internal/codegen`) still
+  contradicts the text.
+- `judgment`: confirm no tool could check it, and that the text really
+  is longer than it needs to be (any `tightened` wording keeps the rule)
+  or is duplicated where the finding cites. Reject a concise,
+  unduplicated judgment call.
+
+If the class is wrong, reject and say which class fits. When you accept,
+set `classification` by the class: `defect` for `contradicted`, `risk`
+for every other class. Sift rejects any other classification.
+
+In a verification task, accept when the problem the class names is
+still there; reject only when the text or the code changed so that it is
+not (the instruction was deleted or fixed, or the check now exists),
+citing what changed. For `judgment`, the problem is the length or the
+duplication, not the rule: reject when the text was tightened or the
+duplicate removed, even though the rule and its class remain.
 
 ## Verification tasks
 

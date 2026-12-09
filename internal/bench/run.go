@@ -100,7 +100,7 @@ func prepare(ctx context.Context, opts Options, trials int) (plan, error) {
 			return plan{}, fmt.Errorf("fixture %s: %w", f.Name, err)
 		}
 		p.repos = append(p.repos, dir)
-		p.per = append(p.per, cost.ForAudit(opts.Config, files, p.enforced))
+		p.per = append(p.per, cost.ForAudit(fixtureConfig(opts.Config, f), files, p.enforced))
 	}
 	one := cost.Total(p.per...)
 	p.total = one
@@ -123,6 +123,26 @@ func refuse(context.Context, contract.CostEstimate) (contract.CostApproval, erro
 }
 
 func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+
+// fixtureConfig is the audit configuration for one fixture: an opt-in
+// reviewer runs only on fixtures whose key has entries in its category,
+// so the benchmark does not pay for reviews that cannot score anything
+// (the instructions review skips itself without agent-facing files). If
+// that would leave no reviewer, the configuration is kept unchanged.
+func fixtureConfig(cfg config.Config, f Fixture) config.Config {
+	var reviewers []string
+	for _, r := range cfg.Audit.Reviewers {
+		keyed := slices.ContainsFunc(f.Key.Entries, func(e Entry) bool { return string(e.Category) == r })
+		optIn := slices.ContainsFunc(contract.Reviewers, func(rv contract.Reviewer) bool { return string(rv.Category) == r && rv.OptIn })
+		if keyed || !optIn {
+			reviewers = append(reviewers, r)
+		}
+	}
+	if len(reviewers) > 0 {
+		cfg.Audit.Reviewers = reviewers
+	}
+	return cfg
+}
 
 // guard wraps the harness for every audit of a benchmark. When the harness
 // enforces MaxBudgetUSD, the budget is a hard cap: an execution starts only
@@ -285,7 +305,7 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 			default:
 				opts.logf("fixture %s, trial %d of %d", f.Name, trial, trials)
 				cfg.Cost.BudgetUSD = round6(opts.Budget - spent)
-				run = auditOnce(ctx, auditOptions(opts, cfg, g, p.repos[i]), trial)
+				run = auditOnce(ctx, auditOptions(opts, fixtureConfig(cfg, f), g, p.repos[i]), trial)
 				charged, now := g.spent()
 				run.ChargedUSD, run.Executions = round6(charged-spent), now-started
 			}

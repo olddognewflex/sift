@@ -299,6 +299,25 @@ func (d *Data) strengths() []contract.Strength {
 	return out
 }
 
+// taskLimitation describes a task that did not succeed, with its error.
+func taskLimitation(t contract.TaskState) string {
+	s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
+	if t.Error != "" {
+		s += ": " + taskReason(t)
+	}
+	return s + "."
+}
+
+// taskReason is a task's error on one line. A skip reason is Sift's own
+// account of what the task left uncovered, such as the files it could not
+// read, so it is kept whole; any other error is clipped.
+func taskReason(t contract.TaskState) string {
+	if t.Status == contract.TaskSkipped {
+		return oneLine(t.Error, len(t.Error))
+	}
+	return oneLine(t.Error, 300)
+}
+
 // limitations lists everything that bounds confidence in this run.
 func (d *Data) limitations() []string {
 	m := d.Manifest
@@ -307,11 +326,14 @@ func (d *Data) limitations() []string {
 		out = append(out, fmt.Sprintf("The %s run is %s; results are incomplete.", d.kind(), m.Status))
 	}
 	for _, t := range m.IncompleteTasks() {
-		s := fmt.Sprintf("Task %s %s", t.ID, t.Status)
-		if t.Error != "" {
-			s += ": " + oneLine(t.Error, 300)
+		out = append(out, taskLimitation(t))
+	}
+	// A skipped task is not a gap, but what it did not cover still bounds
+	// confidence, so its reason is listed too.
+	for _, t := range m.Tasks {
+		if t.ID != contract.TaskReport && t.Status == contract.TaskSkipped {
+			out = append(out, taskLimitation(t))
 		}
-		out = append(out, s+".")
 	}
 	if m.Verifies != nil {
 		out = append(out, d.verifyLimitations()...)
@@ -555,7 +577,7 @@ func (d *Data) architectureAudit() string {
 			if !ok {
 				status := "did not produce a review"
 				if ts := d.Manifest.Task(t.ID); ts != nil {
-					status = fmt.Sprintf("%s: %s", ts.Status, oneLine(ts.Error, 300))
+					status = fmt.Sprintf("%s: %s", ts.Status, taskReason(*ts))
 				}
 				fmt.Fprintf(&b, "**Not reviewed.** Task %s %s.\n\n", t.ID, status)
 				continue
@@ -614,6 +636,14 @@ func (d *Data) writeDetails(b *strings.Builder, items []Item, empty string) {
 	for _, it := range items {
 		fmt.Fprintf(b, "### %s: %s\n\n", it.ID, it.Title)
 		fmt.Fprintf(b, "%s · %s severity · %s confidence · %s · reported by %s\n\n", stateLabels[it.State], it.Severity, it.Confidence, it.Category, it.ReportedBy)
+		if c := it.Instruction; c != nil {
+			// A judgment claim is accepted as a risk, but its action is
+			// to keep the text: the class says which.
+			bullet(b, "Instruction claim", fmt.Sprintf("%s (%s)", rawCodeSpan(string(c.Class)), c.Class.Action()))
+			if c.Mechanism != "" {
+				bullet(b, "Mechanism", rawCodeSpan(string(c.Mechanism)))
+			}
+		}
 		bullet(b, "Claim", it.Claim)
 		bullet(b, "Locations", locs(it.Locations))
 		for _, c := range it.LocationChecks {
@@ -627,11 +657,20 @@ func (d *Data) writeDetails(b *strings.Builder, items []Item, empty string) {
 		bullet(b, "Alternatives", it.Alternatives)
 		bullet(b, "Verification", it.VerificationCriteria)
 		bullet(b, "Validation", it.StateReason)
+		if c := it.Instruction; c != nil {
+			b.WriteString("\n")
+			block(b, "Enforcement sketch", c.Sketch)
+			block(b, "Tightened wording", c.Tightened)
+		}
 		b.WriteString("\n**Evidence**\n\n")
 		for i, e := range it.Evidence {
 			check := it.EvidenceChecks[i]
 			if e.Kind == contract.EvidenceSource {
-				fmt.Fprintf(b, "%d. `%s` [%s]: %s\n", i+1, loc(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), check.Status, strings.TrimSpace(e.Description))
+				cites := ""
+				if e.Cites != "" {
+					cites = fmt.Sprintf(" (cites %s)", e.Cites)
+				}
+				fmt.Fprintf(b, "%d. `%s` [%s]%s: %s\n", i+1, loc(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}), check.Status, cites, strings.TrimSpace(e.Description))
 				if check.Status == contract.CheckRelocated {
 					fmt.Fprintf(b, "   (%s)\n", check.Detail)
 				}
@@ -679,8 +718,12 @@ func (d *Data) findingsInventory() string {
 	} else {
 		b.WriteString("| ID | Category | Severity | Confidence | State | Title | Evidence checks | Locations |\n|---|---|---|---|---|---|---|---|\n")
 		for _, it := range d.inState(stateOrder...) {
+			category := string(it.Category)
+			if c := it.Instruction; c != nil {
+				category += " (" + string(c.Class) + ")"
+			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				it.ID, it.Category, it.Severity, it.Confidence, it.State, cell(it.Title), checkSummary(it.EvidenceChecks), locs(it.Locations))
+				it.ID, category, it.Severity, it.Confidence, it.State, cell(it.Title), checkSummary(it.EvidenceChecks), locs(it.Locations))
 		}
 		b.WriteString("\nSeverity and confidence include any adjustment made by the validator.\n\n")
 	}

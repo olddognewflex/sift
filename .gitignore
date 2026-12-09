@@ -2,3 +2,5 @@ bin/
 .omc/
 bench/results/
 .claude/
+# Benchmark fixtures plant agent-facing files, skills included.
+!internal/bench/testdata/fixtures/*/repo/.claude/

@@ -189,10 +189,10 @@ func TestManifestIncompleteTasks(t *testing.T) {
 	for _, t := range m.IncompleteTasks() {
 		ids = append(ids, t.ID)
 	}
-	if want := []string{"b", "c"}; !slices.Equal(ids, want) {
-		t.Errorf("IncompleteTasks = %v, want %v", ids, want)
+	if want := []string{"b"}; !slices.Equal(ids, want) {
+		t.Errorf("IncompleteTasks = %v, want %v: a skipped task is not a gap", ids, want)
 	}
-	m.Tasks[1].Status, m.Tasks[2].Status = TaskSucceeded, TaskSucceeded
+	m.Tasks[1].Status = TaskSucceeded
 	if got := m.IncompleteTasks(); len(got) != 0 {
 		t.Errorf("IncompleteTasks = %v, want none: the report task is excluded", got)
 	}
