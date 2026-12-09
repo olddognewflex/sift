@@ -309,6 +309,8 @@ Potential integrations include Claude Code, Codex, and other compatible agent ex
 
 ## Development Roadmap
 
+Phase 1 is complete. Later phases are listed in priority order, though some groundwork has landed early; items marked *(shipped)* are built and the rest are planned.
+
 ### Phase 1 — Minimum Viable Audit
 
 - CLI foundation
@@ -318,3 +320,34 @@ Potential integrations include Claude Code, Codex, and other compatible agent ex
 - Evidence validator (Pruv)
 - Structured findings
 - Markdown reports
+
+### Phase 2 — Close the Loop and Measure Quality
+
+Close the audit → issue → fix loop, and put numbers on finding quality.
+
+- Export confirmed findings as issues (`sift export`, Markdown and tkt targets) *(shipped)*
+- Re-check findings after fixes in a linked run (`sift verify`) *(shipped)*
+- Pre-run cost estimate and budgets *(shipped)*
+- Benchmark v0: precision and recall over fixture repositories ([docs/benchmark.md](docs/benchmark.md)) *(shipped)*
+- Fixes from Sift's audits of its own code, and harness hardening
+
+### Phase 3 — Widen Reviewer Coverage
+
+Each new reviewer must be measured against the benchmark and add signal, not noise. Testing comes first because its findings are easiest to evidence, then Security, then Reliability and Performance. Where the Instructions reviewer fits in that order is not decided.
+
+- Testing reviewer
+- Security reviewer
+- Reliability and Performance reviewers
+- Instructions reviewer and its report: checks agent-facing text (AGENTS.md, CLAUDE.md, skills, rules) for claims that restate the code, could be enforced by lints or tests, or are contradicted by the code
+- Instruction-file inventory and claim classification, which the Instructions reviewer builds on *(shipped)*
+
+### Phase 4 — Standards Reviewer
+
+- Standards reviewer: idioms, conventions, and maintainability. It comes last because it is the reviewer most at risk of producing opinion rather than evidence.
+
+### Phase 5 — Instruction Ablation Eval
+
+Opt-in and experimental. It measures, rather than argues, whether a project's agent-facing text helps agents do real work. It is review-only: runs happen in disposable copies, the outcome is a scorecard and recommendations, and the audited repository is never modified.
+
+- Design decided in [ADR 0009](docs/decisions/0009-ablation-eval.md); nothing is built yet
+- `sift ablate`: run representative tasks under instruction conditions that differ only in the text under test, grade the results blind, and apply a prune rule fixed before any agent runs
