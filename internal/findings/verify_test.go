@@ -241,6 +241,9 @@ func TestDistinct(t *testing.T) {
 		ev          []contract.Evidence
 		want        []contract.CheckStatus
 		noAudit     bool // a run recorded without audit-time checks
+		// The audited snapshot no longer reproduces the audit's verified
+		// matches, so where they matched cannot be established.
+		noOrig bool
 	}{
 		{name: "copy deleted", orig: dupOrig, files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + other + "\n"},
 			ev: dup, want: []contract.CheckStatus{v, m}},
@@ -276,13 +279,34 @@ func TestDistinct(t *testing.T) {
 			ev:    []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 3, 3, other)}, want: []contract.CheckStatus{v, r}},
 		{name: "copy deleted, no audit-time checks", orig: dupOrig, files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n"},
 			ev: dup, want: []contract.CheckStatus{v, r}, noAudit: true},
+		// Overlapping citations that matched separate copies inside their
+		// ranges (lines 2 and 5) are two occurrences: deleting line 5
+		// lands both on line 2, which is a removal.
+		{name: "overlapping citations of separate copies, copy deleted", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n" + rule + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 1, 3, rule), src("AGENTS.md", 3, 5, rule)}, want: []contract.CheckStatus{v, m}},
+		{name: "overlapping citations of separate copies, both kept", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n" + rule + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n" + rule + "\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 1, 3, rule), src("AGENTS.md", 3, 5, rule)}, want: []contract.CheckStatus{v, v}},
+		// A verified check records no matched lines. When they cannot be
+		// recomputed from the audited snapshot, the overlapping citations
+		// are not known to be separate, so the relocation stands: no
+		// false fixed, and an accept stays still_present.
+		{name: "overlapping citations, audited matches not reproducible", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n" + rule + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 1, 3, rule), src("AGENTS.md", 3, 5, rule)}, want: []contract.CheckStatus{v, r}, noOrig: true},
 	}
 	accept := &contract.ValidationDecision{Verdict: contract.VerdictAccept}
+	reject := &contract.ValidationDecision{Verdict: contract.VerdictReject}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			orig := snapshotOf(t, c.orig)
 			var audited []contract.EvidenceCheck
 			if !c.noAudit {
-				audited = CheckAll(snapshotOf(t, c.orig), c.ev)
+				audited = CheckAll(orig, c.ev)
+			}
+			if c.noOrig {
+				orig = t.TempDir()
 			}
 			dir := snapshotOf(t, c.files)
 			rels := make([]contract.Relocation, len(c.ev))
@@ -290,7 +314,7 @@ func TestDistinct(t *testing.T) {
 				rels[i] = Relocate(dir, e)
 				rels[i].Index = i
 			}
-			Distinct(dir, c.ev, audited, rels)
+			Distinct(dir, orig, c.ev, audited, rels)
 			for i, r := range rels {
 				if r.Status != c.want[i] || r.Index != i {
 					t.Errorf("item %d = %s (%s), want %s", i, r.Status, r.Detail, c.want[i])
@@ -306,17 +330,27 @@ func TestDistinct(t *testing.T) {
 			if got, reason := VerifyGate(rels, accept, nil, nil); got != want {
 				t.Errorf("accepted: VerifyGate = %s (%q), want %s", got, reason, want)
 			}
+			// Only a removed copy turns Pruv's reject into fixed; moved
+			// or kept text disagrees with the audit rather than showing a
+			// fix.
+			want = contract.OutcomeCannotTell
+			if c.want[1] == m {
+				want = contract.OutcomeFixed
+			}
+			if got, reason := VerifyGate(rels, reject, nil, nil); got != want {
+				t.Errorf("rejected: VerifyGate = %s (%q), want %s", got, reason, want)
+			}
 		})
 	}
 	// The deletion is a fix when Pruv says so; without Distinct it was not.
-	audited := CheckAll(snapshotOf(t, dupOrig), dup)
+	orig := snapshotOf(t, dupOrig)
+	audited := CheckAll(orig, dup)
 	dir := snapshotOf(t, cases[0].files)
 	rels := []contract.Relocation{Relocate(dir, dup[0]), Relocate(dir, dup[1])}
-	reject := &contract.ValidationDecision{Verdict: contract.VerdictReject}
 	if got, _ := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeCannotTell {
 		t.Fatalf("before Distinct: VerifyGate = %s, want cannot_tell", got)
 	}
-	Distinct(dir, dup, audited, rels)
+	Distinct(dir, orig, dup, audited, rels)
 	if got, reason := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeFixed {
 		t.Fatalf("VerifyGate = %s (%q), want fixed", got, reason)
 	}

@@ -300,7 +300,7 @@ func (a *auditor) verifyFinding(ctx context.Context, it report.Item, identical b
 		Relocations: relocateAll(a.snapshot, it.Evidence),
 		Validator:   pruv.Name, ValidatorVersion: pruv.Version,
 	}
-	findings.Distinct(a.snapshot, it.Evidence, it.EvidenceChecks, rec.Relocations)
+	findings.Distinct(a.snapshot, v.orig.Path(storage.SourceDir), it.Evidence, it.EvidenceChecks, rec.Relocations)
 	if identical {
 		rec.Outcome, rec.OutcomeReason = contract.OutcomeStillPresent, identicalReason
 		a.logf("[verification] %s → %s", it.ID, rec.Outcome)
