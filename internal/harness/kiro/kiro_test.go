@@ -3,6 +3,8 @@ package kiro
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -346,6 +348,18 @@ func TestRunTimeoutAndCancel(t *testing.T) {
 	time.AfterFunc(300*time.Millisecond, cancel)
 	if _, err := New(slow).Run(ctx, request(t)); harness.KindOf(err) != harness.ErrCanceled {
 		t.Fatalf("cancel: %v", err)
+	}
+}
+
+// A missing kiro-cli fails the run as ErrUnsupported, which is not retried.
+func TestRunMissingBinaryIsUnsupported(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "kiro-cli")
+	_, err := New(bin).Run(context.Background(), request(t))
+	if kind := harness.KindOf(err); kind != harness.ErrUnsupported || kind.Retryable() {
+		t.Fatalf("kind = %s (%v)", kind, err)
+	}
+	if !strings.Contains(err.Error(), "start kiro-cli") || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("error %v does not name kiro-cli or wrap fs.ErrNotExist", err)
 	}
 }
 
