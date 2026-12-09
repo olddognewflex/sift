@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/olddognewflex/sift/internal/contract"
 )
@@ -76,47 +75,79 @@ func Relocate(snapshotDir string, e contract.Evidence) contract.Relocation {
 	return contract.Relocation{EvidenceCheck: c}
 }
 
-// Distinct marks the cited items whose relocation landed on an occurrence
-// another item, citing other lines, already accounts for. When one of two
-// cited copies of a text is deleted, Relocate maps the deleted copy onto
-// the survivor, its only match, and the deletion would read as no change.
-// Items verified in place claim their cited lines first, then relocated
-// items claim theirs in index order. A relocated item whose lines fall
-// within lines already claimed is marked mismatch when its excerpt now
-// occurs once in the snapshot: two audited occurrences became one. A
-// genuine move lands on unclaimed lines and stands. rels is modified in
+// Distinct marks a cited item mismatch when it and another item cited
+// separate occurrences of one text at the audit, and both now resolve to
+// the text's only occurrence: Relocate maps a deleted copy onto the
+// surviving one, which would otherwise read as no change.
+//
+// Occurrences are the spans the audit-time checks (audited, by Index)
+// matched, not the cited lines, so a citation the audit relocated onto
+// another item's lines is that same occurrence. Two spans are one
+// occurrence when they overlap in one file. Two items cite one text when
+// one normalized excerpt contains the other; the shorter must be long
+// enough to relocate and must now occur exactly once in the snapshot. The
+// marked item is the pair's relocated one, the later if both were. When
+// any of this cannot be established the relocations stand, so the guard
+// never contradicts an item on ambiguous evidence. rels is modified in
 // place, by index with evidence.
-func Distinct(snapshotDir string, evidence []contract.Evidence, rels []contract.Relocation) {
-	type claim struct {
-		i          int
-		path       string
-		start, end int
-	}
-	var claims []claim
-	for i, r := range rels {
-		if e := evidence[i]; r.Status == contract.CheckVerified && e.Kind == contract.EvidenceSource {
-			claims = append(claims, claim{i, e.Path, e.StartLine, e.EndLine})
+func Distinct(snapshotDir string, evidence []contract.Evidence, audited []contract.EvidenceCheck, rels []contract.Relocation) {
+	was, now := make([]*fileSpan, len(evidence)), make([]*fileSpan, len(evidence))
+	for _, c := range audited {
+		if c.Index >= 0 && c.Index < len(evidence) {
+			was[c.Index] = occurrence(evidence[c.Index], "", c)
 		}
 	}
 	for i, r := range rels {
-		if r.Status != contract.CheckRelocated {
-			continue
-		}
-		e, c := evidence[i], claim{i, cmp.Or(r.ActualPath, evidence[i].Path), r.ActualStartLine, r.ActualEndLine}
-		at := slices.IndexFunc(claims, func(k claim) bool {
-			o := evidence[k.i] // the same audited lines are one occurrence
-			return k.path == c.path && k.start <= c.start && c.end <= k.end &&
-				!(o.Path == e.Path && o.StartLine <= e.EndLine && e.StartLine <= o.EndLine)
-		})
-		if at < 0 {
-			claims = append(claims, c)
-			continue
-		}
-		if m, err := searchSnapshot(snapshotDir, normalize(e.Excerpt)); err == nil && len(m) == 1 {
-			rels[i] = contract.Relocation{EvidenceCheck: contract.EvidenceCheck{Index: r.Index, Status: contract.CheckMismatch,
-				Detail: fmt.Sprintf("excerpt no longer at cited %s:%d-%d; its only match, at %s:%d-%d, is the occurrence evidence item %d cites, so this occurrence was removed", e.Path, e.StartLine, e.EndLine, c.path, c.start, c.end, claims[at].i+1)}}
+		now[i] = occurrence(evidence[i], r.ActualPath, r.EvidenceCheck)
+	}
+	marked := map[int]string{}
+	for i := range evidence {
+		for j := i + 1; j < len(evidence); j++ {
+			if was[i] == nil || was[j] == nil || now[i] == nil || now[j] == nil ||
+				was[i].overlaps(*was[j]) || !now[i].overlaps(*now[j]) {
+				continue
+			}
+			short, long := normalize(evidence[i].Excerpt), normalize(evidence[j].Excerpt)
+			if excerptChars(short) > excerptChars(long) {
+				short, long = long, short
+			}
+			if excerptChars(short) < minRelocatableChars || len(find(long, short)) == 0 {
+				continue
+			}
+			if m, err := searchSnapshot(snapshotDir, short); err != nil || len(m) != 1 {
+				continue
+			}
+			k, o := j, i
+			if rels[j].Status != contract.CheckRelocated {
+				k, o = i, j
+			}
+			if rels[k].Status == contract.CheckRelocated {
+				marked[k] = fmt.Sprintf("evidence items %d and %d cited separate occurrences at the audit, but both now resolve to %s:%d-%d, the only occurrence left in the snapshot, so one was removed", o+1, k+1, now[k].path, now[k].start, now[k].end)
+			}
 		}
 	}
+	for k, detail := range marked {
+		rels[k] = contract.Relocation{EvidenceCheck: contract.EvidenceCheck{Index: rels[k].Index, Status: contract.CheckMismatch, Detail: detail}}
+	}
+}
+
+// occurrence is the span a check found a source item's excerpt at, in path
+// when given, or nil when the check did not find it.
+func occurrence(e contract.Evidence, path string, c contract.EvidenceCheck) *fileSpan {
+	if e.Kind != contract.EvidenceSource {
+		return nil
+	}
+	switch c.Status {
+	case contract.CheckVerified:
+		return &fileSpan{cmp.Or(path, e.Path), span{e.StartLine, e.EndLine}}
+	case contract.CheckRelocated:
+		return &fileSpan{cmp.Or(path, e.Path), span{c.ActualStartLine, c.ActualEndLine}}
+	}
+	return nil
+}
+
+func (a fileSpan) overlaps(b fileSpan) bool {
+	return a.path == b.path && a.start <= b.end && b.start <= a.end
 }
 
 // PriorMatches counts the places an evidence item's normalized excerpt

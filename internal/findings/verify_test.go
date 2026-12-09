@@ -226,63 +226,97 @@ func TestVerifyGate(t *testing.T) {
 
 // Two cited copies of a rule (a duplication finding) where one copy is
 // deleted must read as a change, while moved or merely shifted text
-// stands.
+// stands. Every case is audited against orig, so Distinct sees the
+// audit-time checks a real verify run passes it.
 func TestDistinct(t *testing.T) {
 	const rule, other = "Prefer small, reviewable changes.", "Run make lint before you push."
 	dup := []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 3, rule)}
+	dupOrig := map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + rule + "\n"}
+	para := map[string]string{"AGENTS.md": "# A\n" + rule + "\n" + other + "\n", "CLAUDE.md": "# C\n\n" + rule + "\n" + other + "\n"}
+	paraCopyDeleted := map[string]string{"AGENTS.md": para["AGENTS.md"], "CLAUDE.md": "# C\n"}
+	const v, r, m = contract.CheckVerified, contract.CheckRelocated, contract.CheckMismatch
 	cases := []struct {
-		name  string
-		files map[string]string
-		ev    []contract.Evidence
-		want  []contract.CheckStatus
+		name        string
+		orig, files map[string]string
+		ev          []contract.Evidence
+		want        []contract.CheckStatus
+		noAudit     bool // a run recorded without audit-time checks
 	}{
-		{"copy deleted", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + other + "\n"},
-			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckMismatch}},
-		{"file of a copy deleted", map[string]string{"AGENTS.md": "# A\n" + rule + "\n"},
-			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckMismatch}},
-		{"both copies kept", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + rule + "\n"},
-			dup, []contract.CheckStatus{contract.CheckVerified, contract.CheckVerified}},
-		{"genuine move", map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "docs/rules.md": other + "\n"},
-			[]contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 3, other)},
-			[]contract.CheckStatus{contract.CheckVerified, contract.CheckRelocated}},
+		{name: "copy deleted", orig: dupOrig, files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + other + "\n"},
+			ev: dup, want: []contract.CheckStatus{v, m}},
+		{name: "file of a copy deleted", orig: dupOrig, files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n"},
+			ev: dup, want: []contract.CheckStatus{v, m}},
+		{name: "both copies kept", orig: dupOrig, files: dupOrig, ev: dup, want: []contract.CheckStatus{v, v}},
+		{name: "genuine move", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "CLAUDE.md": "# C\n\n" + other + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n", "docs/rules.md": other + "\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 3, other)}, want: []contract.CheckStatus{v, r}},
 		// Both copies are in one file and still there, but the first one's
 		// nearest match is now at the second one's lines.
-		{"both copies kept, shifted onto each other", map[string]string{"AGENTS.md": "a\nb\nc\nd\n" + rule + "\ne\nf\ng\n" + rule + "\n"},
-			[]contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 5, 5, rule)},
-			[]contract.CheckStatus{contract.CheckRelocated, contract.CheckVerified}},
+		{name: "both copies kept, shifted onto each other", orig: map[string]string{"AGENTS.md": "a\n" + rule + "\nb\nc\n" + rule + "\n"},
+			files: map[string]string{"AGENTS.md": "a\nb\nc\nd\n" + rule + "\ne\nf\ng\n" + rule + "\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 5, 5, rule)}, want: []contract.CheckStatus{r, v}},
 		// Overlapping citations of the same audited lines are one
 		// occurrence, so landing on the same new lines is no removal.
-		{"same lines cited twice, shifted", map[string]string{"AGENTS.md": "# A\n\n" + other + "\n" + rule + "\n"},
-			[]contract.Evidence{src("AGENTS.md", 2, 3, other+"\n"+rule), src("AGENTS.md", 3, 3, rule)},
-			[]contract.CheckStatus{contract.CheckRelocated, contract.CheckRelocated}},
+		{name: "same lines cited twice, shifted", orig: map[string]string{"AGENTS.md": "# A\n" + other + "\n" + rule + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n\n" + other + "\n" + rule + "\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 2, 3, other+"\n"+rule), src("AGENTS.md", 3, 3, rule)}, want: []contract.CheckStatus{r, r}},
+		// The audit accepted the second citation by relocating it onto the
+		// first one's lines: one occurrence, so an unrelated commit
+		// changes nothing.
+		{name: "misplaced citation accepted at audit", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\nc\nd\ne\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + "\na\nb\nc\nd\ne\nf\n", "new.go": "package x\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 6, 6, rule)}, want: []contract.CheckStatus{v, r}},
+		{name: "unequal lengths, deleted copy cited by first line", orig: para, files: paraCopyDeleted,
+			ev: []contract.Evidence{src("AGENTS.md", 2, 3, rule+"\n"+other), src("CLAUDE.md", 3, 3, rule)}, want: []contract.CheckStatus{v, m}},
+		{name: "unequal lengths, surviving copy cited by first line", orig: para, files: paraCopyDeleted,
+			ev: []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("CLAUDE.md", 3, 4, rule+"\n"+other)}, want: []contract.CheckStatus{v, m}},
+		// Two different statements joined onto one line both still hold.
+		{name: "distinct statements joined onto one line", orig: map[string]string{"AGENTS.md": "# A\n" + rule + "\n" + other + "\n"},
+			files: map[string]string{"AGENTS.md": "# A\n" + rule + " " + other + "\n"},
+			ev:    []contract.Evidence{src("AGENTS.md", 2, 2, rule), src("AGENTS.md", 3, 3, other)}, want: []contract.CheckStatus{v, r}},
+		{name: "copy deleted, no audit-time checks", orig: dupOrig, files: map[string]string{"AGENTS.md": "# A\n" + rule + "\n"},
+			ev: dup, want: []contract.CheckStatus{v, r}, noAudit: true},
 	}
+	accept := &contract.ValidationDecision{Verdict: contract.VerdictAccept}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			var audited []contract.EvidenceCheck
+			if !c.noAudit {
+				audited = CheckAll(snapshotOf(t, c.orig), c.ev)
+			}
 			dir := snapshotOf(t, c.files)
 			rels := make([]contract.Relocation, len(c.ev))
 			for i, e := range c.ev {
 				rels[i] = Relocate(dir, e)
 				rels[i].Index = i
 			}
-			Distinct(dir, c.ev, rels)
+			Distinct(dir, c.ev, audited, rels)
 			for i, r := range rels {
 				if r.Status != c.want[i] || r.Index != i {
 					t.Errorf("item %d = %s (%s), want %s", i, r.Status, r.Detail, c.want[i])
 				}
 			}
-			if c.want[1] == contract.CheckMismatch && !strings.Contains(rels[1].Detail, "evidence item 1 cites") {
-				t.Errorf("detail %q does not name the surviving occurrence", rels[1].Detail)
+			want := contract.OutcomeStillPresent
+			if c.want[1] == m {
+				want = contract.OutcomeCannotTell
+				if !strings.Contains(rels[1].Detail, "evidence items 1 and 2 cited separate occurrences") {
+					t.Errorf("detail %q does not name both occurrences", rels[1].Detail)
+				}
+			}
+			if got, reason := VerifyGate(rels, accept, nil, nil); got != want {
+				t.Errorf("accepted: VerifyGate = %s (%q), want %s", got, reason, want)
 			}
 		})
 	}
 	// The deletion is a fix when Pruv says so; without Distinct it was not.
+	audited := CheckAll(snapshotOf(t, dupOrig), dup)
 	dir := snapshotOf(t, cases[0].files)
 	rels := []contract.Relocation{Relocate(dir, dup[0]), Relocate(dir, dup[1])}
 	reject := &contract.ValidationDecision{Verdict: contract.VerdictReject}
 	if got, _ := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeCannotTell {
 		t.Fatalf("before Distinct: VerifyGate = %s, want cannot_tell", got)
 	}
-	Distinct(dir, dup, rels)
+	Distinct(dir, dup, audited, rels)
 	if got, reason := VerifyGate(rels, reject, nil, nil); got != contract.OutcomeFixed {
 		t.Fatalf("VerifyGate = %s (%q), want fixed", got, reason)
 	}

@@ -79,10 +79,17 @@ original, and that the original run directory is never changed.
       `actual_path`. With zero or several matches, step 1's
       `mismatch`, `missing_file` or `invalid_range` stands, and the match
       count is noted in `detail`.
-   3. `findings.Distinct` then marks `mismatch` a cited item relocated
-      onto lines another item, citing other audited lines, already
-      accounts for, when its excerpt now occurs once: two cited copies
-      became one, as when a duplicated paragraph is deleted.
+   3. `findings.Distinct` then marks `mismatch` a relocated item when it
+      and another item matched separate (non-overlapping) spans in the
+      audit-time evidence checks, one normalized excerpt contains the
+      other, and both now resolve to overlapping spans where the shorter
+      excerpt occurs only once in the snapshot: two cited copies became
+      one, as when a duplicated paragraph is deleted. The audited spans,
+      not the cited lines, decide what was separate, so a citation the
+      audit relocated onto another item's lines is one occurrence with
+      it. Whenever any condition cannot be established the relocations
+      stand, so this step never contradicts an item on ambiguous
+      evidence.
 
    An excerpt under 20 characters is never searched for. If it no longer
    matches its cited lines but still appears in the cited file, it is
