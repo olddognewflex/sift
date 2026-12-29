@@ -18,7 +18,8 @@ is a little past its expiry time.
 
 Every change is appended to the journal before the request succeeds. The
 journal is an audit log for the warehouse office. A crash or a full disk
-can leave a cut-off line in it, which readers skip. It is not replayed: on
+can leave a cut-off line in it, which ends with `cut` or has no newline;
+readers skip it. It is not replayed: on
 start there are no holds, and the purchasing system posts the counted
 stock as receipts. Hold IDs are random, so an ID from before a restart
 never names a newer hold.

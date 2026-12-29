@@ -4,6 +4,8 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 
 	"example.com/stockroom/reorder"
@@ -89,7 +91,9 @@ func (h *handler) ship(w http.ResponseWriter, r *http.Request) {
 // readLine decodes the request body, answering 400 itself when it cannot.
 func readLine(w http.ResponseWriter, r *http.Request) (line, bool) {
 	var l line
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&l); err != nil {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	// The body must be one JSON value and nothing more.
+	if dec.Decode(&l) != nil || dec.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "malformed request body", http.StatusBadRequest)
 		return line{}, false
 	}
@@ -103,7 +107,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // writeError answers with the status for a store error. Anything that is
-// not the caller's doing is a 500 without detail.
+// not the caller's doing is a 500 without detail, and is logged.
 func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, stock.ErrSKU), errors.Is(err, stock.ErrQuantity):
@@ -113,6 +117,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, stock.ErrInsufficient):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
+		log.Printf("internal error: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
 }

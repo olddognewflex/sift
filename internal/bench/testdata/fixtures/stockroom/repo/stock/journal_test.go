@@ -80,6 +80,8 @@ func TestFileJournalTornLine(t *testing.T) {
 		{sku: "A-4"},
 		{sku: "A-5", full: true}, // nothing written: the last line is whole
 		{sku: "A-6"},
+		{sku: "A-7", full: true, room: 64}, // all but the newline
+		{sku: "A-8"},
 	} {
 		disk.full, disk.room = step.full, step.room
 		err := j.Append(Entry{At: start, Op: OpReceive, SKU: step.sku, Qty: 1})
@@ -91,11 +93,13 @@ func TestFileJournalTornLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"at":"2024
+	want := `{"at":"2024 cut
 {"at":"2024-03-01T09:00:00Z","op":"receive","sku":"A-1","qty":1}
-{"at"
+{"at" cut
 {"at":"2024-03-01T09:00:00Z","op":"receive","sku":"A-4","qty":1}
 {"at":"2024-03-01T09:00:00Z","op":"receive","sku":"A-6","qty":1}
+{"at":"2024-03-01T09:00:00Z","op":"receive","sku":"A-7","qty":1} cut
+{"at":"2024-03-01T09:00:00Z","op":"receive","sku":"A-8","qty":1}
 `
 	if string(got) != want {
 		t.Errorf("journal:\n%swant:\n%s", got, want)

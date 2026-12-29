@@ -7,7 +7,7 @@ entries:
     title: Shipping a hold is never tested
     locations:
       - {path: stock/store.go, start_line: 109, end_line: 123}
-      - {path: api/handler.go, start_line: 80, end_line: 87}
+      - {path: api/handler.go, start_line: 82, end_line: 89}
     anchor: "func (s *Store) Ship(id string) (Hold, error) {"
     notes: >-
       Shipping is one of the two ways an order's hold ends, and no test
@@ -88,7 +88,7 @@ entries:
     kind: decoy
     category: testing
     title: Package api has no test files, so writeError looks untested
-    locations: [{path: api/handler.go, start_line: 105, end_line: 118}]
+    locations: [{path: api/handler.go, start_line: 109, end_line: 123}]
     anchor: "func writeError(w http.ResponseWriter, err error) {"
     notes: >-
       integration/http_test.go drives api.New over a real HTTP server

@@ -2,11 +2,14 @@
 package integration
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +39,10 @@ func pad(body string, size int) string {
 }
 
 func TestRequests(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
 	j := &switchJournal{}
 	now := func() time.Time { return time.Date(2024, 3, 1, 9, 0, 0, 0, time.UTC) }
 	ids := 0
@@ -55,6 +62,7 @@ func TestRequests(t *testing.T) {
 		{"nothing to buy yet", "GET", "/reorder", "", false, 200, `[]`},
 		{"receive", "POST", "/receipts", `{"sku":"A-100","qty":10}`, false, 204, ""},
 		{"receive bad JSON", "POST", "/receipts", `{"sku":`, false, 400, "malformed request body"},
+		{"receive two values", "POST", "/receipts", `{"sku":"A-100","qty":1}{"sku":"A-100","qty":2}`, false, 400, "malformed request body"},
 		{"receive largest body", "POST", "/receipts", pad(`{"sku":"A-100","qty":0}`, 4096), false, 400, "quantity out of range"},
 		{"receive larger body", "POST", "/receipts", pad(`{"sku":"A-100","qty":0}`, 4097), false, 400, "malformed request body"},
 		{"receive bad SKU", "POST", "/receipts", `{"sku":"a","qty":1}`, false, 400, "invalid SKU"},
@@ -90,5 +98,10 @@ func TestRequests(t *testing.T) {
 		if got := res.Header.Get("Content-Type"); s.status < 300 && s.want != "" && got != "application/json" {
 			t.Errorf("%s: Content-Type %q, want application/json", s.name, got)
 		}
+	}
+
+	log.SetOutput(os.Stderr)
+	if got, want := logged.String(), "receive A-100: write stock.log: no space left on device"; strings.Count(got, want) != 1 {
+		t.Errorf("log %q, want one line with %q", got, want)
 	}
 }

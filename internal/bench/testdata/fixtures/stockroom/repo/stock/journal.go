@@ -35,12 +35,16 @@ type Journal interface {
 }
 
 // FileJournal appends entries to a file, one JSON object per line. A crash
-// or a full disk can cut a line short. That line stays in the file, and the
-// next entry starts on a line of its own.
+// or a full disk can cut a line short. That line stays in the file, ended
+// with cutMark, and the next entry starts on a line of its own.
 type FileJournal struct {
 	f    io.WriteCloser
 	torn bool // the file does not end with a newline
 }
+
+// cutMark ends a line that was cut short. It keeps the line from being valid
+// JSON even when only its newline was missing: that change was never made.
+const cutMark = " cut\n"
 
 // OpenJournal opens the journal at path, creating it if needed.
 func OpenJournal(path string) (*FileJournal, error) {
@@ -77,7 +81,7 @@ func (j *FileJournal) Append(e Entry) error {
 	}
 	line = append(line, '\n')
 	if j.torn {
-		line = append([]byte{'\n'}, line...)
+		line = append([]byte(cutMark), line...)
 	}
 	n, err := j.f.Write(line)
 	if n > 0 {
