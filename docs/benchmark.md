@@ -26,7 +26,7 @@ it a budget:
 
 ```sh
 make bench                    # print the estimate only; spends $0
-make bench BENCH_BUDGET=39    # run within a $39 budget (see Budget)
+make bench BENCH_BUDGET=52    # run within a $52 budget (see Budget)
 ```
 
 Without a budget it probes the harness (free), materializes every fixture,
@@ -69,7 +69,7 @@ The audit configuration is `config.Default()` with the harness, model and
 runs directory above, and the default `max_findings_per_reviewer`,
 `max_parallel_agents` and `agents.max_budget_usd`. Every registered
 reviewer is benchmarked. The default reviewers audit every fixture; an
-opt-in reviewer, such as `instructions`, audits only the fixtures whose
+opt-in reviewer (`instructions`, `testing`) audits only the fixtures whose
 key has entries in its category (`fixtureConfig`), so no budget goes to
 reviews that could score nothing. The driver's logic lives in `internal/bench`
 (`Run`, `Compare`, `ReadResults`), not in the test, so a CLI can use it
@@ -114,23 +114,30 @@ source of truth for what each one plants.
 | `invoicer` | Python | SQLite-backed invoicing CLI: models, tax, repository, reports, tests | 4 (3 correctness, 1 architecture) | 2 (1 correctness, 1 architecture) |
 | `jobrunner` | TypeScript | In-process job queue with retries and an Express API | 4 (2 correctness, 2 architecture) | 3 (2 correctness, 1 architecture) |
 | `shortlink` | Go | URL shortener with agent-facing files: AGENTS.md, Copilot instructions, a release skill | 6 instructions (2 `restates_code`, 2 `enforceable`, 2 `contradicted`) | 3 instructions (`judgment` calls to keep) |
+| `stockroom` | Go | Warehouse stock and holds: store with a journal, reorder policy, HTTP API, unit and HTTP tests | 4 testing | 3 testing |
 
-In total there are 18 defects and 11 decoys, plus one `known` entry in
-`invoicer`. `shortlink` plants only instruction claims, at the first line
-of each claim's paragraph; its code has no planted items, so findings on
-it from the other reviewers are unkeyed. `ledger`, `invoicer` and
+In total there are 22 defects and 14 decoys, plus one `known` entry in
+`invoicer`. `shortlink` plants only instruction claims, at the first
+line of each claim's paragraph; its code has no planted items, so
+findings on it from the other reviewers are unkeyed. `stockroom` plants
+only testing items: its code is meant to be correct, the rest of its
+behavior is checked by its suite, and each defect is behavior the suite
+does not check (an untested critical path, a test without assertions, a
+test of a stub, an untested rollback). `ledger`, `invoicer` and
 `jobrunner` have no agent-facing files and no instruction entries, so
-the instructions reviewer does not audit them. The bench builds each
-fixture repository with `git add -A -f`, so a global ignore (of
-`.claude/`, say) cannot drop fixture files. `fixtures_test.go` checks
-offline that every key loads against its source, that every reviewer
-category has at least one defect and one decoy, and these totals. It
-also checks that `ledger` and `shortlink` pass `go vet`, that every file
-the `shortlink` key cites is inventoried, that the documented budget
-figures match the estimate, and,
-when `python3` or `tsc` is on the PATH, that `invoicer` compiles and
-`jobrunner` type-checks. The `jobrunner` check supplies minimal Express and
-Node declarations, since the fixture's dependencies are not installed.
+the instructions reviewer does not audit them; the testing reviewer
+audits only `stockroom`. The bench builds each fixture repository with
+`git add -A -f`, so a global ignore (of `.claude/`, say) cannot drop
+fixture files. `fixtures_test.go` checks offline that every key loads
+against its source, that every reviewer category has at least one defect
+and one decoy, and these totals. It also checks that `ledger` and
+`shortlink` pass `go vet`, that every file the `shortlink` key cites is
+inventoried, that `stockroom`'s suite passes and still passes with each
+planted defect's behavior broken but fails with each decoy's, that the
+documented budget figures match the estimate, and, when `python3` or
+`tsc` is on the PATH, that `invoicer` compiles and `jobrunner`
+type-checks. The `jobrunner` check supplies minimal Express and Node
+declarations, since the fixture's dependencies are not installed.
 
 Known adjacency: two pairs of entries sit close enough that a finding
 about one can be credited to the other. In `ledger`, A-D2's balance check
@@ -161,7 +168,7 @@ entries:
 | `fixture` | yes | Fixture name; must equal the directory name. |
 | `entries[].id` | yes | Unique within the key. Convention: `<fixture letter>-D<n>` for defects, `-X<n>` for decoys, `-K<n>` for known issues. |
 | `entries[].kind` | yes | `defect`, `decoy`, or `known` (a real issue that was not planted; matching it is neutral). |
-| `entries[].category` | yes | A registered reviewer category (`architecture`, `correctness`, `instructions`): the reviewer expected to find it. |
+| `entries[].category` | yes | A registered reviewer category (`architecture`, `correctness`, `instructions`, `testing`): the reviewer expected to find it. |
 | `entries[].title` | yes | One line describing the item. |
 | `entries[].locations` | yes | One or more `{path, start_line, end_line}`; path relative to `repo/`, lines 1-based and inclusive. |
 | `entries[].anchor` | yes | Text copied verbatim from the file; its first occurrence in the file must start within the first location. |
@@ -337,8 +344,8 @@ and 1.5 times the high estimate, rounded up to a whole dollar. The factor
 of 1.5 is a margin for retries and estimate error, a judgement rather
 than a measurement; revisit it once results record actual spend against
 the estimate. The estimate-only run prints this figure. For the current
-fixtures it is $39: a $25.56 high estimate, and 1.5 × $25.56 = $38.34
-beats $25.56 + $6 (`TestBenchEstimateMatchesDocs` checks these
+fixtures it is $52: a $34.10 high estimate, and 1.5 × $34.10 = $51.15
+beats $34.10 + $6 (`TestBenchEstimateMatchesDocs` checks these
 figures). On a capped harness, a budget below the high estimate plus the
 reserve gets a warning before any spend that the run is likely to end
 incomplete.
@@ -449,6 +456,6 @@ out of the rescored scores with a note.
 A ticket that changes prompts, Pruv, the gate, or harness settings states
 its effect as "improves the benchmark" or "does not regress the
 benchmark", quoting the comparison verdict of a run against the committed
-baseline (for example: "`make bench BENCH_BUDGET=39`: no_regression
+baseline (for example: "`make bench BENCH_BUDGET=52`: no_regression
 against baseline 2026-11-20 (abc1234)"). A `regressed` or `incomplete`
 verdict is rerun once before it is reported.

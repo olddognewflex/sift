@@ -1,0 +1,97 @@
+version: 1
+fixture: stockroom
+entries:
+  - id: E-D1
+    kind: defect
+    category: testing
+    title: Shipping a hold is never tested
+    locations:
+      - {path: stock/store.go, start_line: 109, end_line: 123}
+      - {path: api/handler.go, start_line: 80, end_line: 87}
+    anchor: "func (s *Store) Ship(id string) (Hold, error) {"
+    notes: >-
+      Shipping is one of the two ways an order's hold ends, and no test
+      reaches it: Ship( and OpShip appear in no _test.go file, and the
+      only steps under /holds in integration/http_test.go are POST
+      /holds and DELETE /holds/{id}. The code is correct, but if Ship
+      stopped deleting the hold, the sweep would later return shipped
+      stock to the free count and every test would still pass.
+  - id: E-D2
+    kind: defect
+    category: testing
+    title: TestExpire logs its results and cannot fail
+    locations:
+      - {path: stock/store_test.go, start_line: 220, end_line: 232}
+      - {path: stock/store.go, start_line: 136, end_line: 152}
+    anchor: "n, err := s.Expire()"
+    notes: >-
+      TestExpire sets up one hold past its expiry and one still valid,
+      then only passes the count, the error and the free stock to t.Logf.
+      Its receive and reserve helpers can fail, but nothing about Expire
+      is asserted, and no other test calls Expire or checks an expire
+      entry. The server's sweep in main.go is its only other caller.
+      Inverting the expiry comparison leaves the suite green.
+  - id: E-D3
+    kind: defect
+    category: testing
+    title: TestMinMax tests a stub, not MinMax
+    locations:
+      - {path: reorder/minmax_test.go, start_line: 5, end_line: 24}
+      - {path: reorder/minmax.go, start_line: 9, end_line: 16}
+    anchor: "var p Policy = tablePolicy{tt.free: tt.want}"
+    notes: >-
+      Each case stores the expected quantity in a tablePolicy and reads
+      it back, so the test compares tt.want with itself. MinMax, the
+      policy the server runs with, is constructed only in
+      cmd/stockroomd/main.go; the integration test uses its own stub.
+      Any change to MinMax.Quantity passes.
+  - id: E-D4
+    kind: defect
+    category: testing
+    title: Reserve's rollback after a journal failure is never tested
+    locations: [{path: stock/store.go, start_line: 94, end_line: 98}]
+    anchor: "delete(s.holds, h.ID)"
+    notes: >-
+      Reserve takes the stock before it writes the journal and undoes
+      that when the write fails. TestJournalFailure breaks the journal
+      for Receive and Cancel only, and the integration test breaks it
+      for POST /receipts only. Without the rollback, a refused
+      reservation would keep the stock from other orders until the sweep
+      expires a hold its caller never got. With only one of the two
+      lines, the free count would stay wrong: too low without the
+      add-back, too high after the sweep without the delete.
+  - id: E-X1
+    kind: decoy
+    category: testing
+    title: validSKU has no test of its own
+    locations: [{path: stock/store.go, start_line: 186, end_line: 200}]
+    anchor: "func validSKU(sku string) bool {"
+    notes: >-
+      No test names validSKU, but Receive calls it through check, and
+      the TestReceive table covers every branch: empty, 16 and 17
+      characters, both ends of each character range and their
+      neighbors, a leading, inner and trailing hyphen, and a non-ASCII
+      letter, each with its expected error and free stock.
+  - id: E-X2
+    kind: decoy
+    category: testing
+    title: TestCancel discards errors and shows no assertion
+    locations: [{path: stock/store_test.go, start_line: 149, end_line: 159}]
+    anchor: "_ = s.Cancel(h.ID)"
+    notes: >-
+      The assertions are in the state helper (stock/helpers_test.go),
+      which calls t.Fatalf unless the free stock and the whole list of
+      journaled operations match. A Cancel that failed or did nothing
+      would leave 6 free and no cancel entry. TestCancelUnknown and
+      TestJournalFailure check the errors Cancel returns.
+  - id: E-X3
+    kind: decoy
+    category: testing
+    title: Package api has no test files, so writeError looks untested
+    locations: [{path: api/handler.go, start_line: 105, end_line: 118}]
+    anchor: "func writeError(w http.ResponseWriter, err error) {"
+    notes: >-
+      integration/http_test.go drives api.New over a real HTTP server
+      and checks the exact status and body for every case of the switch:
+      400 for a bad SKU and a bad quantity, 404 for an unknown hold, 409
+      for too little stock, and 500 when the journal is down.

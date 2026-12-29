@@ -26,12 +26,14 @@ func instructionDraft(class InstructionClass) FindingDraft {
 	return f
 }
 
-func TestInstructionsReviewerIsOptIn(t *testing.T) {
-	if CategoryInstructions.Prefix() != "INST" {
-		t.Errorf("instructions prefix = %q, want INST", CategoryInstructions.Prefix())
-	}
-	if !slices.Contains(ReviewerNames(), "instructions") || slices.Contains(DefaultReviewerNames(), "instructions") {
-		t.Errorf("instructions must be registered but not a default: all %v, default %v", ReviewerNames(), DefaultReviewerNames())
+func TestOptInReviewers(t *testing.T) {
+	for c, prefix := range map[Category]string{CategoryInstructions: "INST", CategoryTesting: "TEST"} {
+		if c.Prefix() != prefix {
+			t.Errorf("%s prefix = %q, want %s", c, c.Prefix(), prefix)
+		}
+		if !slices.Contains(ReviewerNames(), string(c)) || slices.Contains(DefaultReviewerNames(), string(c)) {
+			t.Errorf("%s must be registered but not a default: all %v, default %v", c, ReviewerNames(), DefaultReviewerNames())
+		}
 	}
 	if want := []string{"architecture", "correctness"}; !slices.Equal(DefaultReviewerNames(), want) {
 		t.Errorf("default reviewers = %v, want %v", DefaultReviewerNames(), want)
