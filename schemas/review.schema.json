@@ -9,7 +9,8 @@
       "enum": [
         "architecture",
         "correctness",
-        "instructions"
+        "instructions",
+        "testing"
       ],
       "type": "string"
     },

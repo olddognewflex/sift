@@ -43,6 +43,7 @@ const (
 	// text (instruction files and skills), the only findings that may
 	// carry an InstructionClaim.
 	CategoryInstructions Category = "instructions"
+	CategoryTesting      Category = "testing"
 )
 
 // Reviewer registers a specialist reviewer. Its category is also its config
@@ -64,6 +65,9 @@ var Reviewers = []Reviewer{
 	// opt-in: it would add a reviewer execution and up to
 	// max_findings_per_reviewer Pruv executions to every run's estimate.
 	{Category: CategoryInstructions, Prefix: "INST", OptIn: true},
+	// Testing is opt-in for the same cost, until the benchmark shows it
+	// adds signal.
+	{Category: CategoryTesting, Prefix: "TEST", OptIn: true},
 }
 
 // ReviewerNames returns the registered reviewer names in order.

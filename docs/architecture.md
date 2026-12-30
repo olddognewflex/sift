@@ -20,7 +20,8 @@ sift audit <path>
   ├─ plan ──────────────── code ─── artifacts/review-plan.json
   ├─ review-architecture ─ agent ┐
   ├─ review-correctness ── agent ┤
-  ├─ review-instructions ─ agent ┴─ artifacts/review-<agent>.json  (opt-in)
+  ├─ review-instructions ─ agent ┤  (opt-in)
+  ├─ review-testing ────── agent ┴─ artifacts/review-<agent>.json  (opt-in)
   ├─ validation
   │    ├─ assign IDs + mechanical evidence checks ── artifacts/candidates.json
   │    ├─ Pruv, one execution per finding ────────── artifacts/decisions.json
@@ -220,9 +221,14 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   Config validation, the category enum, and ID prefixes follow from the
   registry, and tests fail if the agent file or template entry is missing.
   A reviewer marked `OptIn` is valid in configuration but left out of the
-  default `audit.reviewers`; `instructions` is the only one. The
+  default `audit.reviewers`: `instructions` and `testing`. The
   benchmark measures every registered reviewer, an opt-in one only on
   fixtures whose key scores it (`fixtureConfig`).
+- A `testing` finding claims that no test checks some behavior. The gap
+  itself cannot be quoted, so the finding cites the unchecked code (or the
+  test that cannot fail) and says in the evidence what was searched. The
+  mechanical checks cover only those citations; whether a test exists
+  elsewhere is for Pruv to decide.
 - Every source evidence item is checked against the snapshot: verified,
   relocated (excerpt found at other lines), mismatch, missing_file,
   invalid_range. Execution evidence is `not_verifiable`, because agents
@@ -345,7 +351,9 @@ reviewer draft ──► candidate ──(Pruv + gate)──► confirmed | supp
   enforceable by size, then judgment calls worth tightening) and lists
   what it left out. Enabling it adds one reviewer execution and up to
   `max_findings_per_reviewer` Pruv executions to the estimate, even when
-  the snapshot turns out to have no instruction files.
+  the snapshot turns out to have no instruction files. Enabling the
+  Testing reviewer adds the same: one Pruv execution per finding, under
+  the same cap.
 - **Not implemented yet:** additional reviewers (performance, security,
   …), resuming an interrupted run, and execution evidence
   (would need a sandboxed command policy).

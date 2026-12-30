@@ -317,7 +317,7 @@ audit:
   #   head    - audit the last commit only; uncommitted changes are ignored
   #   include - audit the working tree; the diff is recorded in the run
   dirty_policy: refuse
-  # Specialist reviewers to run. Supported: architecture, correctness, instructions.
+  # Specialist reviewers to run. Supported: architecture, correctness, instructions, testing.
   # instructions is opt-in: it reviews agent-facing text (AGENTS.md,
   # CLAUDE.md, skills, rules, design docs) for claims that restate the
   # code, could be enforced by a tool, or are contradicted by the code. It
@@ -325,6 +325,8 @@ audit:
   # It is skipped when the snapshot has no such files. Adding it raises
   # the cost estimate by one reviewer execution and up to
   # max_findings_per_reviewer Pruv executions.
+  # testing is opt-in at the same added cost: it reports critical and
+  # failure paths no test exercises, and tests that cannot fail.
   reviewers: [architecture, correctness]
   # Upper bound on candidate findings each reviewer may report.
   max_findings_per_reviewer: 8

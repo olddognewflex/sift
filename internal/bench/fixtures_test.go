@@ -21,8 +21,8 @@ const fixturesDir = "testdata/fixtures"
 // Totals across all benchmark fixtures. Changing a key changes these on
 // purpose; an accidental edit fails here.
 const (
-	wantDefects = 18
-	wantDecoys  = 11
+	wantDefects = 22
+	wantDecoys  = 14
 	wantKnown   = 1
 )
 
@@ -41,7 +41,7 @@ func TestBenchFixturesLoad(t *testing.T) {
 	for _, f := range fs {
 		names = append(names, f.Name)
 	}
-	if want := []string{"invoicer", "jobrunner", "ledger", "shortlink"}; !slices.Equal(names, want) {
+	if want := []string{"invoicer", "jobrunner", "ledger", "shortlink", "stockroom"}; !slices.Equal(names, want) {
 		t.Fatalf("fixtures: got %v, want %v", names, want)
 	}
 }
@@ -96,6 +96,7 @@ func TestFixtureConfigReviewers(t *testing.T) {
 		"jobrunner": {"architecture", "correctness"},
 		"ledger":    {"architecture", "correctness"},
 		"shortlink": {"architecture", "correctness", "instructions"},
+		"stockroom": {"architecture", "correctness", "testing"},
 	}
 	for _, f := range loadBenchFixtures(t) {
 		if got := fixtureConfig(cfg, f).Audit.Reviewers; !slices.Equal(got, want[f.Name]) {
@@ -117,8 +118,8 @@ func TestBenchEstimateMatchesDocs(t *testing.T) {
 		per = append(per, cost.ForAudit(fixtureConfig(cfg, f), len(f.Files), true))
 	}
 	high := cost.Total(per...).HighUSD
-	if math.Abs(high-25.56) > 1e-9 || RecommendedBudget(high, cfg) != 39 {
-		t.Errorf("high estimate $%.2f, recommended budget $%.0f; docs say $25.56 and $39", high, RecommendedBudget(high, cfg))
+	if math.Abs(high-34.10) > 1e-9 || RecommendedBudget(high, cfg) != 52 {
+		t.Errorf("high estimate $%.2f, recommended budget $%.0f; docs say $34.10 and $52", high, RecommendedBudget(high, cfg))
 	}
 }
 
@@ -173,6 +174,60 @@ func TestBenchFixtureShortlinkVets(t *testing.T) {
 	needTool(t, "go")
 	dir := copyFixtureRepo(t, "shortlink")
 	runTool(t, dir, []string{"GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local"}, "go", "vet", "./...")
+}
+
+// The stockroom key says which behavior its suite checks. Break each one:
+// the suite must still pass for a defect and must fail for a decoy.
+func TestBenchFixtureStockroomSuite(t *testing.T) {
+	needTool(t, "go")
+	env := []string{"GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local"}
+	tests := []struct {
+		name           string
+		file, old, new string
+		args           []string
+		wantFail       bool
+	}{
+		{name: "unchanged", args: []string{"./..."}},
+		{name: "E-D1", file: "stock/store.go", old: "\tdelete(s.holds, id)\n", args: []string{"./..."}},
+		{name: "E-D2", file: "stock/store.go", old: "now.Before(h.ExpiresAt)", new: "now.After(h.ExpiresAt)", args: []string{"./..."}},
+		{name: "E-D3", file: "reorder/minmax.go", old: "m.Max - free", new: "m.Max + free", args: []string{"./..."}},
+		{name: "E-D4", file: "stock/store.go", old: "\t\tdelete(s.holds, h.ID)\n\t\ts.free[sku] += qty\n", args: []string{"./..."}},
+		{name: "E-X1", file: "stock/store.go", old: " && i < len(sku)-1", args: []string{"./..."}, wantFail: true},
+		// Only TestCancel, to show that it asserts through its helper.
+		{name: "E-X2", file: "stock/store.go", old: "\ts.free[h.SKU] += h.Qty\n", args: []string{"-run", "^TestCancel$", "./stock"}, wantFail: true},
+		{name: "E-X3", file: "api/handler.go", old: "http.StatusConflict", new: "http.StatusBadRequest", args: []string{"./..."}, wantFail: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyFixtureRepo(t, "stockroom")
+			if tt.file != "" {
+				p := filepath.Join(dir, filepath.FromSlash(tt.file))
+				src, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := strings.Count(string(src), tt.old); n != 1 {
+					t.Fatalf("%s holds %q %d times, want once", tt.file, tt.old, n)
+				}
+				if err := os.WriteFile(p, []byte(strings.Replace(string(src), tt.old, tt.new, 1)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Vet first, so an edit that does not compile is not taken
+			// for one the suite catches.
+			runTool(t, dir, env, "go", "vet", "./...")
+			cmd := exec.Command("go", append([]string{"test"}, tt.args...)...)
+			cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != tt.wantFail {
+				t.Errorf("suite failed = %v, want %v\n%s", err != nil, tt.wantFail, out)
+			}
+			if tt.wantFail && !strings.Contains(string(out), "--- FAIL") {
+				t.Errorf("no test failed:\n%s", out)
+			}
+		})
+	}
 }
 
 // The instructions reviewer reviews what the inventory lists, so every
