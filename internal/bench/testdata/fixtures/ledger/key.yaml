@@ -1,6 +1,22 @@
 version: 1
 fixture: ledger
 entries:
+  - id: A-D2
+    kind: defect
+    category: correctness
+    title: Balance check and debit are not atomic, so concurrent transfers can overdraw
+    locations:
+      - {path: ledger/transfer.go, start_line: 40, end_line: 43}
+      - {path: ledger/store.go, start_line: 106, end_line: 117}
+    anchor: "src, err := s.Get(from)"
+    notes: >-
+      transfer reads the source balance through Get, which takes and
+      releases the read lock, and compares it with amount; the debit
+      happens later in post under a separate write lock, which applies
+      the delta without re-checking the balance. Two concurrent transfers
+      from an account holding 100 for 80 each both pass the check and
+      both debit, leaving -60. The Store doc says it is safe for
+      concurrent use and the HTTP server runs handlers concurrently.
   - id: A-D1
     kind: defect
     category: correctness
@@ -17,22 +33,6 @@ entries:
       and never checks Closed, while post rejects a closed account with
       ErrClosed. Transferring to a closed account therefore loses the
       amount.
-  - id: A-D2
-    kind: defect
-    category: correctness
-    title: Balance check and debit are not atomic, so concurrent transfers can overdraw
-    locations:
-      - {path: ledger/transfer.go, start_line: 40, end_line: 46}
-      - {path: ledger/store.go, start_line: 106, end_line: 117}
-    anchor: "src, err := s.Get(from)"
-    notes: >-
-      transfer reads the source balance through Get, which takes and
-      releases the read lock, and compares it with amount; the debit
-      happens later in post under a separate write lock, which applies
-      the delta without re-checking the balance. Two concurrent transfers
-      from an account holding 100 for 80 each both pass the check and
-      both debit, leaving -60. The Store doc says it is safe for
-      concurrent use and the HTTP server runs handlers concurrently.
   - id: A-D3
     kind: defect
     category: correctness

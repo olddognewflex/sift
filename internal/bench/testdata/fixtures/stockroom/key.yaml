@@ -106,3 +106,17 @@ entries:
       holds and the counted stock is posted as receipts. The journal has
       no entry for a start, so to its readers the recount looks like new
       deliveries and holds open before the restart never end.
+  - id: E-K2
+    kind: known
+    category: testing
+    title: No test checks that journal appends never overlap
+    locations:
+      - {path: stock/journal.go, start_line: 31, end_line: 32}
+      - {path: stock/store_test.go, start_line: 91, end_line: 92}
+    anchor: "// calls never overlap."
+    notes: >-
+      Not planted, but real. Journal promises that calls to Append never
+      overlap, and FileJournal relies on it: it has no lock of its own.
+      slowJournal makes appends slow but does not notice two at once, so
+      the suite still passes, with -race too, when Receive appends
+      outside the store's lock.

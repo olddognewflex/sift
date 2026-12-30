@@ -23,7 +23,7 @@ const fixturesDir = "testdata/fixtures"
 const (
 	wantDefects = 22
 	wantDecoys  = 14
-	wantKnown   = 11
+	wantKnown   = 12
 )
 
 func loadBenchFixtures(t *testing.T) []Fixture {
@@ -267,30 +267,41 @@ func TestBenchFixtureShortlinkInventory(t *testing.T) {
 	}
 }
 
-// Findings about jobrunner's known issues cite lines that also reach its
-// decoys, so the order and locations of the entries decide the match.
-func TestBenchFixtureJobrunnerKeyOrder(t *testing.T) {
+// Findings often cite a whole function, so one range can reach several
+// entries. The order and locations of the entries then decide the match.
+func TestBenchFixtureKeyOrder(t *testing.T) {
+	keys := map[string]Key{}
 	for _, f := range loadBenchFixtures(t) {
-		if f.Name != "jobrunner" {
-			continue
-		}
-		for _, tt := range []struct {
-			start, end int
-			want       string
-		}{
-			{4, 34, "C-K2"},  // unbounded records: the whole class
-			{26, 34, "C-K1"}, // paging: page and its comment
-			{7, 14, "C-X3"},  // put and get clone the record
-			{30, 34, "C-X2"}, // the sort, without the comment
-		} {
-			got := Match(f.Key, []Observation{{ID: "ARCH-001", Locations: []Location{{Path: "src/store.ts", StartLine: tt.start, EndLine: tt.end}}}})
-			if got[0].EntryID != tt.want {
-				t.Errorf("store.ts:%d-%d matches %q, want %s", tt.start, tt.end, got[0].EntryID, tt.want)
-			}
-		}
-		return
+		keys[f.Name] = f.Key
 	}
-	t.Fatal("no jobrunner fixture")
+	for _, tt := range []struct {
+		fixture, path string
+		start, end    int
+		want          string
+	}{
+		{"jobrunner", "src/store.ts", 4, 34, "C-K2"},  // unbounded records: the whole class
+		{"jobrunner", "src/store.ts", 26, 34, "C-K1"}, // paging: page and its comment
+		{"jobrunner", "src/store.ts", 7, 14, "C-X3"},  // put and get clone the record
+		{"jobrunner", "src/store.ts", 30, 34, "C-X2"}, // the sort, without the comment
+
+		{"ledger", "ledger/transfer.go", 40, 57, "A-D2"}, // race: balance check to debit
+		{"ledger", "ledger/transfer.go", 33, 62, "A-D2"}, // no atomic unit: the whole function
+		{"ledger", "ledger/transfer.go", 47, 61, "A-D1"}, // closed destination: its lookup to the credit
+		{"ledger", "ledger/transfer.go", 55, 60, "A-D1"}, // debit and credit
+
+		{"invoicer", "invoicer/models.py", 51, 69, "B-D2"}, // float equality: subtotal to is_paid
+		{"invoicer", "invoicer/models.py", 38, 49, "B-D1"}, // shared default list: __init__
+
+		{"stockroom", "stock/journal.go", 31, 35, "E-K2"},    // the Journal interface
+		{"stockroom", "stock/journal.go", 14, 20, "E-K1"},    // the journal's operations
+		{"stockroom", "stock/store_test.go", 88, 94, "E-K2"}, // slowJournal
+		{"stockroom", "stock/store_test.go", 81, 86, ""},     // TestNewID, just above it
+	} {
+		got := Match(keys[tt.fixture], []Observation{{ID: "ARCH-001", Locations: []Location{{Path: tt.path, StartLine: tt.start, EndLine: tt.end}}}})
+		if got[0].EntryID != tt.want {
+			t.Errorf("%s %s:%d-%d matches %q, want %s", tt.fixture, tt.path, tt.start, tt.end, got[0].EntryID, tt.want)
+		}
+	}
 }
 
 func TestBenchFixtureInvoicerCompiles(t *testing.T) {

@@ -116,14 +116,14 @@ source of truth for what each one plants.
 | `shortlink` | Go | URL shortener with agent-facing files: AGENTS.md, Copilot instructions, a release skill | 6 instructions (2 `restates_code`, 2 `enforceable`, 2 `contradicted`) | 3 instructions (`judgment` calls to keep) |
 | `stockroom` | Go | Warehouse stock and holds: store with a journal, reorder policy, HTTP API, unit and HTTP tests | 4 testing | 3 testing |
 
-In total there are 22 defects and 14 decoys, plus 11 `known` entries for
+In total there are 22 defects and 14 decoys, plus 12 `known` entries for
 real issues nobody planted: `ledger` 3, `invoicer` 3, `jobrunner` 2,
-`shortlink` 2 and `stockroom` 1. `shortlink` plants only instruction claims, at the first
+`shortlink` 2 and `stockroom` 2. `shortlink` plants only instruction claims, at the first
 line of each claim's paragraph; its code has no planted items, so
 findings on it from the other reviewers are unkeyed or `known`.
-`stockroom` plants only testing items: its code is meant to be correct
-apart from its `known` entry, the rest of its
-behavior is checked by its suite, and each defect is behavior the suite
+`stockroom` plants only testing items: its code is meant to be correct and
+the rest of its behavior checked by its suite, apart from its `known`
+entries, and each defect is behavior the suite
 does not check (an untested critical path, a test without assertions, a
 test of a stub, an untested rollback). `ledger`, `invoicer` and
 `jobrunner` have no agent-facing files and no instruction entries, so
@@ -143,8 +143,12 @@ declarations, since the fixture's dependencies are not installed.
 
 Known adjacency: matching is by location only, so some findings are
 credited to an entry about something else. In `ledger`, A-D2's balance check
-(`transfer.go` 40-46) and A-D1's debit and credit (55-60) are in one
-function, so a race finding that cites the debit call matches A-D1. In
+(`transfer.go` 40-43) and A-D1's debit and credit (55-60) are in one
+function. A-D2 is listed first, so a finding that cites both matches A-D2,
+even one about the lost debit, and a race finding that cites only the
+debit call matches A-D1. An overflow of a large balance cites `post`
+(`store.go` 116-117), inside A-D2's window. In `invoicer`, B-D2 is listed
+before B-D1, so a finding that cites all of `Invoice` matches B-D2. Also in
 `invoicer`, B-D2's effect shows in the unpaid count in `summarize`
 (`reports.py` 34), inside B-D3's window. Several `invoicer` findings about
 `cmd_import` (a failure partway through, a byte order mark, conflicting
@@ -513,8 +517,8 @@ The matching rules did not change. Findings credited to a decoy for citing
 nearby lines were handled in the keys: B-X2 is now located at one line,
 and C-K2 and C-K1 come before the decoys in key order.
 
-Rescored with these keys, no run regresses against the 2026-12-03
-baseline: the full run and the control are `no_regression`, the rerun is
+Rescored with the keys of `c21c97d`, no run regresses against the
+2026-12-03 baseline: the full run and the control are `no_regression`, the rerun is
 `improved`, and precision is 1.00 in each. That is expected, since the
 keys were extended from these same runs, and it is no evidence about
 future ones.
@@ -529,6 +533,38 @@ while v4 rated the same issue `supported_risk` in both runs that reported
 it. That is one issue, worded and cited differently each time. With
 almost no false claims reaching it, these fixtures say little about how
 well Pruv rejects them.
+
+### Baseline of 2026-12-30
+
+Two full runs of `c21c97d`, Claude Code 2.1.358, model `sonnet`, one trial
+each. The first is the committed baseline ($4.18). The second ($3.62)
+checked that the same commit does not regress against it. Its results say
+`dirty` because the new baseline file was not committed yet; nothing else
+differed.
+
+As first scored, the second run was `regressed`: correctness recall fell
+from 1.00 to 0.75 (6/8). Both defects had been reported, but their
+findings cite ranges that also reach a neighbor listed earlier in the key,
+and were counted as its duplicates: the `ledger` race (A-D2, counted as
+A-D1) and the `invoicer` float comparison (B-D2, counted as B-D1). In the
+baseline the race finding was miscounted the same way, and A-D2 was
+credited only through an unrelated overflow finding.
+
+A-D2 and B-D2 now come before those neighbors, and A-D2's first location
+is three lines shorter. The second run's one unkeyed finding, that no test
+checks that journal appends never overlap, is real and is now E-K2.
+Rescored with these keys, both runs have precision and recall 1.00 for
+every reviewer, and the second is `no_regression` against the first.
+
+Some of those true positives are cross-credit: in both runs a finding
+about SKUs counted at zero missing from `/reorder` is credited to E-D2,
+and in the first one about an invalid SKU to E-D1. The testing reviewer
+found both defects itself in each run, so recall does not depend on them.
+
+The keys were again adjusted to the runs they score, so this shows that
+the two runs agree, not how a new run will score. No planted defect was
+missed and no scored finding hit a decoy, so the baseline has no decoy
+rejection rate, and its rates can only fall.
 
 ### Rescoring
 

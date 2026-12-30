@@ -1,6 +1,20 @@
 version: 1
 fixture: invoicer
 entries:
+  - id: B-D2
+    kind: defect
+    category: correctness
+    title: is_paid compares float amounts for exact equality
+    locations: [{path: invoicer/models.py, start_line: 68, end_line: 69}]
+    anchor: "return self.amount_paid == self.total()"
+    notes: >-
+      total() is a float sum of line prices plus rounded tax, and
+      amount_paid is a float parsed from the command line. Sums such as
+      100.10 + 19.02 give 119.11999999999999, so paying the printed total
+      of 119.12 leaves is_paid() false: cmd_pay reports a tiny balance
+      due and summarize counts the invoice as unpaid. Overpayment is also
+      reported as unpaid. A tolerance (or integer cents / Decimal) and >=
+      are needed.
   - id: B-D1
     kind: defect
     category: correctness
@@ -18,20 +32,6 @@ entries:
       imported invoice holds the lines of all of them, and each is saved
       with the wrong lines and totals. Invoices loaded by the repository
       pass lines explicitly and are not affected.
-  - id: B-D2
-    kind: defect
-    category: correctness
-    title: is_paid compares float amounts for exact equality
-    locations: [{path: invoicer/models.py, start_line: 68, end_line: 69}]
-    anchor: "return self.amount_paid == self.total()"
-    notes: >-
-      total() is a float sum of line prices plus rounded tax, and
-      amount_paid is a float parsed from the command line. Sums such as
-      100.10 + 19.02 give 119.11999999999999, so paying the printed total
-      of 119.12 leaves is_paid() false: cmd_pay reports a tiny balance
-      due and summarize counts the invoice as unpaid. Overpayment is also
-      reported as unpaid. A tolerance (or integer cents / Decimal) and >=
-      are needed.
   - id: B-D3
     kind: defect
     category: correctness
