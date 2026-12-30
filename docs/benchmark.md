@@ -449,6 +449,7 @@ v1 and Pruv v4. Results files are not committed; these are their figures.
 | 2026-12-29 | `5dce2d1` | `stockroom` | 1.00 (4/4) | 1.00 (4/4) | not comparable | $1.08 |
 | 2026-12-29 | `571cb37` | all | 1.00 (4/4) | 1.00 (4/4) | `regressed` | $3.58 |
 | 2026-12-30 | `571cb37` | `ledger`, `invoicer`, `jobrunner` | not run | not run | `regressed` | $2.26 |
+| 2026-12-30 | `c77f697` (control, without the reviewer) | `ledger`, `invoicer`, `jobrunner` | n/a | n/a | `regressed` | $2.30 |
 
 `stockroom` changed between the first two runs: the first one found real
 defects in its code, which were fixed. It was written together with the
@@ -460,15 +461,21 @@ the rerun. Pruv precision fell from 1.00 to 0.85 (11/13), then 0.75
 correctness precision (1.00 to 0.85) fell too. No recall fell, and Pruv
 recall rose from 0.83 to 0.92, then 1.00.
 
-The cause is not established. The Testing reviewer does not audit these
-fixtures, and between `c77f697` and `571cb37` the only change their audits
-can see is the added category name in the output schemas. The baseline is
-older than that: it ran Pruv v2 on Claude Code 2.1.335. No control run of
-`c77f697` was made. The findings counted against Pruv precision were
-compared with the keys by hand. Three matched a decoy only by citing
-nearby lines, for a different claim. Three were in no key: trailing data
-in `ledger` requests, in both runs, and concurrent `pay` commands in
-`invoicer`.
+The Testing reviewer is not the likely cause. The control run of
+`c77f697`, the commit before it, fell at least as far on the same
+fixtures: Pruv precision 0.69 (11/16), final architecture 0.73, final
+correctness 0.82, Pruv recall 0.92. The Testing reviewer does not audit
+these fixtures, and the only change their audits can see is the added
+category name in the output schemas. Each figure is a single trial.
+
+The baseline is older than both: it ran Pruv v2 on Claude Code 2.1.335.
+Which of those changes lowered precision is not established. The findings
+counted against Pruv precision in the three runs were compared with the
+keys by hand. Four matched a decoy only by citing nearby lines, for a
+different claim. Seven were in no key, and two of those issues recur:
+trailing data in `ledger` requests (all three runs) and concurrent `pay`
+commands in `invoicer` (two runs). The keys and the baseline need a
+review before the next comparison.
 
 ### Rescoring
 
