@@ -285,6 +285,12 @@ func Match(rel string) (Location, bool) {
 	return Location{}, false
 }
 
+// MatchGlob reports whether the slash-separated pattern matches the
+// relative path rel, with the semantics of Location patterns.
+func MatchGlob(pattern, rel string) bool {
+	return glob(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+}
+
 func glob(pat, segs []string) bool {
 	if len(pat) == 0 {
 		return len(segs) == 0

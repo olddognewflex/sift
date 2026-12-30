@@ -439,12 +439,32 @@ type CostRates struct {
 	DiscoveryUSD  float64 `json:"discovery_usd" desc:"One discovery execution."`
 	FileReviewUSD float64 `json:"file_review_usd" desc:"One reviewer execution, per snapshot file."`
 	PruvCallUSD   float64 `json:"pruv_call_usd" desc:"One Pruv execution."`
+	TaskRunUSD    float64 `json:"task_run_usd,omitempty" desc:"Ablation estimates only: one task run."`
+	JudgeCallUSD  float64 `json:"judge_call_usd,omitempty" desc:"Ablation estimates only: one judge call."`
+}
+
+// AblationCostEstimate is the breakdown of an ablation estimate (model
+// ablation/v1, ADR 0009 §9). Task runs and judge calls may run on
+// harnesses that differ in whether they enforce a per-execution budget.
+type AblationCostEstimate struct {
+	Tasks               int     `json:"tasks"`
+	Conditions          int     `json:"conditions"`
+	Replicates          int     `json:"replicates"`
+	TaskRuns            int     `json:"task_runs" desc:"tasks × conditions × replicates."`
+	JudgeCalls          int     `json:"judge_calls" desc:"One per task run."`
+	TaskEnforcesBudget  bool    `json:"task_enforces_budget" desc:"Whether the task harness enforces each task's max_budget_usd; the high end then uses it."`
+	JudgeEnforcesBudget bool    `json:"judge_enforces_budget" desc:"Whether the judge harness enforces agents.max_budget_usd; the high end then uses it."`
+	CanaryUSD           float64 `json:"canary_usd" desc:"The per-run canary call's fixed cap."`
+	TasksLowUSD         float64 `json:"tasks_low_usd"`
+	TasksHighUSD        float64 `json:"tasks_high_usd"`
+	JudgeLowUSD         float64 `json:"judge_low_usd"`
+	JudgeHighUSD        float64 `json:"judge_high_usd"`
 }
 
 // CostEstimate is a pre-run cost estimate (internal/cost). It carries its
 // breakdown so it can be displayed and calibrated from the record alone.
 type CostEstimate struct {
-	Kind                  string    `json:"kind" desc:"What was estimated: audit, verify, or total."`
+	Kind                  string    `json:"kind" desc:"What was estimated: audit, verify, total, or ablation."`
 	Model                 string    `json:"model" desc:"Cost model version."`
 	Files                 int       `json:"files" desc:"Snapshot files the reviewers read."`
 	Reviewers             int       `json:"reviewers"`
@@ -458,6 +478,8 @@ type CostEstimate struct {
 	PruvHighUSD           float64   `json:"pruv_high_usd"`
 	LowUSD                float64   `json:"low_usd"`
 	HighUSD               float64   `json:"high_usd"`
+	// Ablation is set exactly when kind is ablation.
+	Ablation *AblationCostEstimate `json:"ablation,omitempty"`
 }
 
 // CostActual is the spend observed during a run.

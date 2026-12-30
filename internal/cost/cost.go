@@ -122,6 +122,9 @@ func Lines(est contract.CostEstimate, budget float64) []string {
 // LinesFor is Lines with the budget labelled by budgetKey, the setting a
 // person changes to raise it (the benchmark's is SIFT_BENCH_BUDGET_USD).
 func LinesFor(est contract.CostEstimate, budget float64, budgetKey string) []string {
+	if est.Kind == KindAblation && est.Ablation != nil {
+		return ablationLines(est, budget, budgetKey)
+	}
 	var head string
 	switch est.Kind {
 	case KindVerify:
@@ -169,18 +172,23 @@ func LinesFor(est contract.CostEstimate, budget float64, budgetKey string) []str
 		amount += capped
 	}
 	row("pruv", fmt.Sprintf("%s calls × %s", calls, rate(est.Rates.PruvCallUSD)), amount)
-	switch {
-	case budget <= 0:
-		lines = append(lines, fmt.Sprintf("  no run budget (%s is 0)", budgetKey))
-	case OverBudget(est, budget):
-		lines = append(lines, fmt.Sprintf("  budget %s (%s): estimate up to %s exceeds the budget", usd(budget), budgetKey, usd(est.HighUSD)))
-	default:
-		lines = append(lines, fmt.Sprintf("  budget %s (%s): within budget", usd(budget), budgetKey))
-	}
+	lines = append(lines, budgetLine(est, budget, budgetKey))
 	if !est.HarnessEnforcesBudget {
 		lines = append(lines, "  the harness cannot enforce agents.max_budget_usd (ADR 0005); this estimate is the only spend guard")
 	}
 	return append(lines, "  configured rates, not a quote; retries not included")
+}
+
+// budgetLine states est's budget check.
+func budgetLine(est contract.CostEstimate, budget float64, budgetKey string) string {
+	switch {
+	case budget <= 0:
+		return fmt.Sprintf("  no run budget (%s is 0)", budgetKey)
+	case OverBudget(est, budget):
+		return fmt.Sprintf("  budget %s (%s): estimate up to %s exceeds the budget", usd(budget), budgetKey, usd(est.HighUSD))
+	default:
+		return fmt.Sprintf("  budget %s (%s): within budget", usd(budget), budgetKey)
+	}
 }
 
 func base(cfg config.Config, kind string, enforced bool) contract.CostEstimate {

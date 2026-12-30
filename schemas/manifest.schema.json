@@ -108,6 +108,67 @@
         "estimate": {
           "additionalProperties": false,
           "properties": {
+            "ablation": {
+              "additionalProperties": false,
+              "properties": {
+                "canary_usd": {
+                  "description": "The per-run canary call's fixed cap.",
+                  "type": "number"
+                },
+                "conditions": {
+                  "type": "integer"
+                },
+                "judge_calls": {
+                  "description": "One per task run.",
+                  "type": "integer"
+                },
+                "judge_enforces_budget": {
+                  "description": "Whether the judge harness enforces agents.max_budget_usd; the high end then uses it.",
+                  "type": "boolean"
+                },
+                "judge_high_usd": {
+                  "type": "number"
+                },
+                "judge_low_usd": {
+                  "type": "number"
+                },
+                "replicates": {
+                  "type": "integer"
+                },
+                "task_enforces_budget": {
+                  "description": "Whether the task harness enforces each task's max_budget_usd; the high end then uses it.",
+                  "type": "boolean"
+                },
+                "task_runs": {
+                  "description": "tasks × conditions × replicates.",
+                  "type": "integer"
+                },
+                "tasks": {
+                  "type": "integer"
+                },
+                "tasks_high_usd": {
+                  "type": "number"
+                },
+                "tasks_low_usd": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "tasks",
+                "conditions",
+                "replicates",
+                "task_runs",
+                "judge_calls",
+                "task_enforces_budget",
+                "judge_enforces_budget",
+                "canary_usd",
+                "tasks_low_usd",
+                "tasks_high_usd",
+                "judge_low_usd",
+                "judge_high_usd"
+              ],
+              "type": "object"
+            },
             "discovery_usd": {
               "type": "number"
             },
@@ -123,7 +184,7 @@
               "type": "number"
             },
             "kind": {
-              "description": "What was estimated: audit, verify, or total.",
+              "description": "What was estimated: audit, verify, total, or ablation.",
               "type": "string"
             },
             "low_usd": {
@@ -156,8 +217,16 @@
                   "description": "One reviewer execution, per snapshot file.",
                   "type": "number"
                 },
+                "judge_call_usd": {
+                  "description": "Ablation estimates only: one judge call.",
+                  "type": "number"
+                },
                 "pruv_call_usd": {
                   "description": "One Pruv execution.",
+                  "type": "number"
+                },
+                "task_run_usd": {
+                  "description": "Ablation estimates only: one task run.",
                   "type": "number"
                 }
               },
