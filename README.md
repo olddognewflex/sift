@@ -280,7 +280,7 @@ The MVP (Phase 1) is implemented:
 
 - Discovery, Architecture, and Correctness agents
 - An opt-in Instructions reviewer (`audit.reviewers: [architecture, correctness, instructions]`): it classifies each claim in the inventoried agent-facing files as `restates_code`, `enforceable`, `contradicted` or `judgment`, with evidence, and recommends deletions and enforcement without editing anything. It is skipped when the snapshot has no such files.
-- An opt-in Testing reviewer (`audit.reviewers: [architecture, correctness, testing]`): it reports critical paths no test exercises, tests that cannot fail, and failure handling that is never tested. It reads the tests and never runs them. Its precision and recall have not been measured yet.
+- An opt-in Testing reviewer (`audit.reviewers: [architecture, correctness, testing]`): it reports critical paths no test exercises, tests that cannot fail, and failure handling that is never tested. It reads the tests and never runs them. In two single-trial runs of its one benchmark fixture it found all 4 planted gaps with no false positives ([details](docs/benchmark.md#testing-reviewer-first-measurements)).
 - Pruv validation
 - A mechanical evidence gate
 - Deterministic Markdown reports
@@ -337,9 +337,9 @@ Close the audit → issue → fix loop, and put numbers on finding quality.
 
 ### Phase 3 — Widen Reviewer Coverage
 
-Each new reviewer must be measured against the benchmark and add signal, not noise. Testing comes first because its findings are easiest to evidence, then Security, then Reliability and Performance. The Instructions reviewer landed early, opt-in. The Testing reviewer is opt-in until it has been measured.
+Each new reviewer must be measured against the benchmark and add signal, not noise. Testing comes first because its findings are easiest to evidence, then Security, then Reliability and Performance. The Instructions reviewer landed early, opt-in. The Testing reviewer is opt-in too: it is measured on one fixture so far, and it adds cost to every run.
 
-- Testing reviewer (opt-in): untested critical paths, tests that cannot fail, and untested failure paths *(built; benchmark run pending)*
+- Testing reviewer (opt-in): untested critical paths, tests that cannot fail, and untested failure paths *(shipped)*
 - Security reviewer
 - Reliability and Performance reviewers
 - Instructions reviewer (opt-in): checks agent-facing text (AGENTS.md, CLAUDE.md, skills, rules) for claims that restate the code, could be enforced by lints or tests, or are contradicted by the code, and reports them in the audit *(shipped)*

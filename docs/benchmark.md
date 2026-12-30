@@ -439,6 +439,37 @@ filter is set or the Sift tree is dirty, and after the run, before
 anything is written to `bench/baseline.json`, when any run is incomplete.
 `SIFT_BENCH_OUT` can never point at the baseline.
 
+### Testing reviewer: first measurements
+
+Claude Code 2.1.358, model `sonnet`, one trial per run, Testing reviewer
+v1 and Pruv v4. Results files are not committed; these are their figures.
+
+| Run | Sift | Fixtures | Testing precision | Testing recall | Verdict | Cost |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | `5dce2d1` | `stockroom` | 1.00 (4/4) | 1.00 (4/4) | not comparable | $1.08 |
+| 2026-12-29 | `571cb37` | all | 1.00 (4/4) | 1.00 (4/4) | `regressed` | $3.58 |
+| 2026-12-30 | `571cb37` | `ledger`, `invoicer`, `jobrunner` | not run | not run | `regressed` | $2.26 |
+
+`stockroom` changed between the first two runs: the first one found real
+defects in its code, which were fixed. It was written together with the
+reviewer, so these figures say little about other repositories.
+
+The `regressed` verdict against the 2026-12-03 baseline was repeated on
+the rerun. Pruv precision fell from 1.00 to 0.85 (11/13), then 0.75
+(12/16). On the rerun, final architecture precision (1.00 to 0.80) and
+correctness precision (1.00 to 0.85) fell too. No recall fell, and Pruv
+recall rose from 0.83 to 0.92, then 1.00.
+
+The cause is not established. The Testing reviewer does not audit these
+fixtures, and between `c77f697` and `571cb37` the only change their audits
+can see is the added category name in the output schemas. The baseline is
+older than that: it ran Pruv v2 on Claude Code 2.1.335. No control run of
+`c77f697` was made. The findings counted against Pruv precision were
+compared with the keys by hand. Three matched a decoy only by citing
+nearby lines, for a different claim. Three were in no key: trailing data
+in `ledger` requests, in both runs, and concurrent `pay` commands in
+`invoicer`.
+
 ### Rescoring
 
 A change to a key or to the matching rules changes scores without any new
