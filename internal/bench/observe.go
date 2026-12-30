@@ -19,12 +19,20 @@ type Observation struct {
 	// accept verdict on a finding that is not Accepted was demoted by the
 	// gate (Sift's evidence or location checks failed).
 	Verdict contract.Verdict `json:"verdict,omitempty"`
+	// InstructionClass is the class of the finding's instruction claim,
+	// or "" when it has none.
+	InstructionClass contract.InstructionClass `json:"instruction_class,omitempty"`
 }
 
 // Accepted reports whether the finding survived validation.
 func (o Observation) Accepted() bool {
 	return o.State == contract.StateConfirmed || o.State == contract.StateSupportedRisk
 }
+
+// Scored reports whether the observation is scored (M6): a judgment
+// claim recommends keeping the text, so it neither finds nor flags
+// anything.
+func (o Observation) Scored() bool { return o.InstructionClass != contract.InstructionJudgment }
 
 // FromReport extracts one observation per candidate finding of a loaded
 // run.
@@ -43,6 +51,9 @@ func FromReport(d *report.Data) []Observation {
 		}
 		if r := it.Record; r != nil && r.Decision != nil {
 			o.Verdict = r.Decision.Verdict
+		}
+		if c := it.Instruction; c != nil {
+			o.InstructionClass = c.Class
 		}
 		out = append(out, o)
 	}

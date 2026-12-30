@@ -39,21 +39,31 @@ type Category string
 const (
 	CategoryArchitecture Category = "architecture"
 	CategoryCorrectness  Category = "correctness"
+	// CategoryInstructions is the category of findings about agent-facing
+	// text (instruction files and skills), the only findings that may
+	// carry an InstructionClaim.
+	CategoryInstructions Category = "instructions"
 )
 
 // Reviewer registers a specialist reviewer. Its category is also its config
 // name and its agent definition (agents/<category>.md); Prefix starts its
-// finding IDs (ARCH-001).
+// finding IDs (ARCH-001). An OptIn reviewer is valid in configuration but
+// left out of the default audit.reviewers.
 type Reviewer struct {
 	Category Category
 	Prefix   string
+	OptIn    bool
 }
 
 // Reviewers lists every specialist reviewer. To add one, add it here and add
 // agents/<category>.md; tests check that the rest of Sift agrees.
 var Reviewers = []Reviewer{
-	{CategoryArchitecture, "ARCH"},
-	{CategoryCorrectness, "CORR"},
+	{Category: CategoryArchitecture, Prefix: "ARCH"},
+	{Category: CategoryCorrectness, Prefix: "CORR"},
+	// Instructions reviews agent-facing text rather than code. It is
+	// opt-in: it would add a reviewer execution and up to
+	// max_findings_per_reviewer Pruv executions to every run's estimate.
+	{Category: CategoryInstructions, Prefix: "INST", OptIn: true},
 }
 
 // ReviewerNames returns the registered reviewer names in order.
@@ -61,6 +71,18 @@ func ReviewerNames() []string {
 	out := make([]string, len(Reviewers))
 	for i, r := range Reviewers {
 		out[i] = string(r.Category)
+	}
+	return out
+}
+
+// DefaultReviewerNames returns the registered reviewers that are not
+// opt-in, in order.
+func DefaultReviewerNames() []string {
+	var out []string
+	for _, r := range Reviewers {
+		if !r.OptIn {
+			out = append(out, string(r.Category))
+		}
 	}
 	return out
 }
@@ -109,11 +131,6 @@ const (
 
 func (Classification) Enum() []string { return []string{"defect", "risk"} }
 
-// CategoryInstructions is the category of findings about agent-facing text
-// (instruction files and skills), the only findings that may carry an
-// InstructionClaim. Its reviewer is not registered in Reviewers yet.
-const CategoryInstructions Category = "instructions"
-
 // InstructionClass classifies a claim made by agent-facing text.
 type InstructionClass string
 
@@ -134,9 +151,9 @@ func (InstructionClass) Enum() []string {
 }
 
 // Kind is the finding kind the class maps to: a contradicted instruction
-// is a defect, every other class a risk. Pruv is to classify an accepted
-// instruction finding by it, so the evidence gate needs no special case.
-// Nothing enforces that yet: the Instructions reviewer is not registered.
+// is a defect, every other class a risk. Pruv must classify an accepted
+// instruction finding by it (ValidationDecision.CheckInstruction), so the
+// evidence gate needs no special case.
 func (c InstructionClass) Kind() Classification {
 	if c == InstructionContradicted {
 		return ClassDefect

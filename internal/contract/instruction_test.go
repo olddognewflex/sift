@@ -26,14 +26,40 @@ func instructionDraft(class InstructionClass) FindingDraft {
 	return f
 }
 
-// registerInstructions registers the instructions reviewer for one test,
-// so findings of that category pass the category enum. It swaps a package
-// global, so a test calling it must not run in parallel.
-func registerInstructions(t *testing.T) {
-	t.Helper()
-	old := Reviewers
-	Reviewers = append(slices.Clone(old), Reviewer{CategoryInstructions, "INST"})
-	t.Cleanup(func() { Reviewers = old })
+func TestInstructionsReviewerIsOptIn(t *testing.T) {
+	if CategoryInstructions.Prefix() != "INST" {
+		t.Errorf("instructions prefix = %q, want INST", CategoryInstructions.Prefix())
+	}
+	if !slices.Contains(ReviewerNames(), "instructions") || slices.Contains(DefaultReviewerNames(), "instructions") {
+		t.Errorf("instructions must be registered but not a default: all %v, default %v", ReviewerNames(), DefaultReviewerNames())
+	}
+	if want := []string{"architecture", "correctness"}; !slices.Equal(DefaultReviewerNames(), want) {
+		t.Errorf("default reviewers = %v, want %v", DefaultReviewerNames(), want)
+	}
+}
+
+func TestDecisionCheckInstruction(t *testing.T) {
+	for _, class := range InstructionClass("").Enum() {
+		c := &InstructionClaim{Class: InstructionClass(class)}
+		kind := c.Class.Kind()
+		other := ClassDefect
+		if kind == ClassDefect {
+			other = ClassRisk
+		}
+		if err := validDecision(VerdictAccept, kind).CheckInstruction(c); err != nil {
+			t.Errorf("%s accepted as %s: %v", class, kind, err)
+		}
+		err := validDecision(VerdictAccept, other).CheckInstruction(c)
+		if err == nil || !strings.Contains(err.Error(), "must be classified "+string(kind)) {
+			t.Errorf("%s accepted as %s: %v", class, other, err)
+		}
+		if err := validDecision(VerdictReject, "").CheckInstruction(c); err != nil {
+			t.Errorf("%s rejected: %v", class, err)
+		}
+	}
+	if err := validDecision(VerdictAccept, ClassDefect).CheckInstruction(nil); err != nil {
+		t.Errorf("a finding without a claim is not checked: %v", err)
+	}
 }
 
 func TestInstructionClaimValidation(t *testing.T) {
@@ -86,7 +112,6 @@ func TestInstructionClaimValidation(t *testing.T) {
 }
 
 func TestInstructionClaimCategory(t *testing.T) {
-	registerInstructions(t)
 	review := func(cat Category) Review {
 		return Review{Header: NewHeader(KindReview, "run"), TaskID: "review-" + string(cat), Agent: string(cat), Category: cat,
 			Report: ReviewReport{Findings: []FindingDraft{instructionDraft(InstructionRestatesCode)}}}

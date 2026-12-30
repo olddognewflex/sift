@@ -2,6 +2,7 @@ package findings
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
@@ -72,6 +73,92 @@ func Relocate(snapshotDir string, e contract.Evidence) contract.Relocation {
 		c.Detail += fmt.Sprintf("; the excerpt matches %d place(s) in the snapshot, so it was not relocated", len(matches))
 	}
 	return contract.Relocation{EvidenceCheck: c}
+}
+
+// Distinct marks a cited item mismatch when it and another item cited
+// separate occurrences of one text at the audit, and both now resolve to
+// the text's only occurrence: Relocate maps a deleted copy onto the
+// surviving one, which would otherwise read as no change.
+//
+// Occurrences are the spans the audit-time checks (audited, by Index)
+// matched, not the cited lines: a citation the audit relocated onto
+// another item's lines is that same occurrence, and overlapping citations
+// whose excerpts matched separate copies inside their ranges are two. A
+// verified check records no lines, so its match is recomputed against
+// origSnapshotDir, the audited snapshot; an item whose recomputed check is
+// not verified there has no established occurrence. Two spans are one
+// occurrence when they overlap in one file. Two items cite one text when
+// one normalized excerpt contains the other; the shorter must be long
+// enough to relocate and must now occur exactly once in the snapshot. The
+// marked item is the pair's relocated one, the later if both were. When
+// any of this cannot be established the relocations stand, so the guard
+// never contradicts an item on ambiguous evidence. rels is modified in
+// place, by index with evidence.
+func Distinct(snapshotDir, origSnapshotDir string, evidence []contract.Evidence, audited []contract.EvidenceCheck, rels []contract.Relocation) {
+	was, now := make([]*fileSpan, len(evidence)), make([]*fileSpan, len(evidence))
+	for _, c := range audited {
+		if c.Index >= 0 && c.Index < len(evidence) {
+			was[c.Index] = occurrence(origSnapshotDir, evidence[c.Index], "", c)
+		}
+	}
+	for i, r := range rels {
+		now[i] = occurrence(snapshotDir, evidence[i], r.ActualPath, r.EvidenceCheck)
+	}
+	marked := map[int]string{}
+	for i := range evidence {
+		for j := i + 1; j < len(evidence); j++ {
+			if was[i] == nil || was[j] == nil || now[i] == nil || now[j] == nil ||
+				was[i].overlaps(*was[j]) || !now[i].overlaps(*now[j]) {
+				continue
+			}
+			short, long := normalize(evidence[i].Excerpt), normalize(evidence[j].Excerpt)
+			if excerptChars(short) > excerptChars(long) {
+				short, long = long, short
+			}
+			if excerptChars(short) < minRelocatableChars || len(find(long, short)) == 0 {
+				continue
+			}
+			if m, err := searchSnapshot(snapshotDir, short); err != nil || len(m) != 1 {
+				continue
+			}
+			k, o := j, i
+			if rels[j].Status != contract.CheckRelocated {
+				k, o = i, j
+			}
+			if rels[k].Status == contract.CheckRelocated {
+				marked[k] = fmt.Sprintf("evidence items %d and %d cited separate occurrences at the audit, but both now resolve to %s:%d-%d, the only occurrence left in the snapshot, so one was removed", o+1, k+1, now[k].path, now[k].start, now[k].end)
+			}
+		}
+	}
+	for k, detail := range marked {
+		rels[k] = contract.Relocation{EvidenceCheck: contract.EvidenceCheck{Index: rels[k].Index, Status: contract.CheckMismatch, Detail: detail}}
+	}
+}
+
+// occurrence is the span check c, run against snapshot dir, found a source
+// item's excerpt at, in path when given. A relocated check records its
+// lines. A verified check matched somewhere inside the cited range and
+// records only that it did, so the match is recomputed against dir; when
+// that does not reproduce the verified result the span is unknown. nil
+// means the excerpt was not found or its span is unknown.
+func occurrence(dir string, e contract.Evidence, path string, c contract.EvidenceCheck) *fileSpan {
+	if e.Kind != contract.EvidenceSource {
+		return nil
+	}
+	switch c.Status {
+	case contract.CheckVerified:
+		// Check verifies only at the cited path, so path is never set.
+		if rc, m := check(dir, e); rc.Status == contract.CheckVerified {
+			return &fileSpan{e.Path, m}
+		}
+	case contract.CheckRelocated:
+		return &fileSpan{cmp.Or(path, e.Path), span{c.ActualStartLine, c.ActualEndLine}}
+	}
+	return nil
+}
+
+func (a fileSpan) overlaps(b fileSpan) bool {
+	return a.path == b.path && a.start <= b.end && b.start <= a.end
 }
 
 // PriorMatches counts the places an evidence item's normalized excerpt

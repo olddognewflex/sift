@@ -135,6 +135,7 @@ Independent agents examine the system through focused engineering perspectives.
 | Reliability | Failure handling, recovery, and operational resilience |
 | Standards | Idioms, conventions, and maintainability |
 | Testing | Test quality, critical coverage, and verification gaps |
+| Instructions | Agent-facing text (AGENTS.md, CLAUDE.md, skills, rules): claims that restate the code, could be enforced by a tool, or are contradicted by the code (opt-in) |
 
 Specialists generate candidate findings, not final conclusions.
 
@@ -278,6 +279,7 @@ Either integration can use either harness: the chat you start it from and the ha
 The MVP (Phase 1) is implemented:
 
 - Discovery, Architecture, and Correctness agents
+- An opt-in Instructions reviewer (`audit.reviewers: [architecture, correctness, instructions]`): it classifies each claim in the inventoried agent-facing files as `restates_code`, `enforceable`, `contradicted` or `judgment`, with evidence, and recommends deletions and enforcement without editing anything. It is skipped when the snapshot has no such files.
 - Pruv validation
 - A mechanical evidence gate
 - Deterministic Markdown reports
@@ -334,12 +336,12 @@ Close the audit → issue → fix loop, and put numbers on finding quality.
 
 ### Phase 3 — Widen Reviewer Coverage
 
-Each new reviewer must be measured against the benchmark and add signal, not noise. Testing comes first because its findings are easiest to evidence, then Security, then Reliability and Performance. Where the Instructions reviewer fits in that order is not decided.
+Each new reviewer must be measured against the benchmark and add signal, not noise. Testing comes first because its findings are easiest to evidence, then Security, then Reliability and Performance. The Instructions reviewer landed early, opt-in.
 
 - Testing reviewer
 - Security reviewer
 - Reliability and Performance reviewers
-- Instructions reviewer and its report: checks agent-facing text (AGENTS.md, CLAUDE.md, skills, rules) for claims that restate the code, could be enforced by lints or tests, or are contradicted by the code
+- Instructions reviewer (opt-in): checks agent-facing text (AGENTS.md, CLAUDE.md, skills, rules) for claims that restate the code, could be enforced by lints or tests, or are contradicted by the code, and reports them in the audit *(shipped)*
 - Instruction-file inventory and claim classification, which the Instructions reviewer builds on *(shipped)*
 
 ### Phase 4 — Standards Reviewer

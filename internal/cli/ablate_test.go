@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -158,5 +159,24 @@ func TestPrintPlanQuotesUntrustedStrings(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("plan lacks %s:\n%s", want, out)
 		}
+	}
+}
+
+func TestAblateInterruptedBeforeRunExits130(t *testing.T) {
+	e := newCLI(t)
+	spec := filepath.Join(t.TempDir(), "spec.yaml")
+	if err := os.WriteFile(spec, []byte(ablateSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var out, errb bytes.Buffer
+	d := Deps{Stdout: &out, Stderr: &errb, Version: "test"}
+	code := Execute(ctx, d, []string{"--config", e.cfgPath, "ablate", spec, "--repo", e.repo, "--allow-exec"})
+	if code != ExitInterrupted || !strings.Contains(errb.String(), "ablate interrupted before a run was created") {
+		t.Fatalf("exit %d\n%s", code, errb.String())
+	}
+	if runs, _ := filepath.Glob(filepath.Join(e.runs, "*")); len(runs) != 0 {
+		t.Errorf("no run should exist, found %v", runs)
 	}
 }

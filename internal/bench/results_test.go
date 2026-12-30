@@ -66,7 +66,7 @@ func TestResultsReadScoresLeniently(t *testing.T) {
 		t.Fatal(err)
 	}
 	good, _ := os.ReadFile(path)
-	data := strings.Replace(string(good), `"rules_version": "match/v1",`, `"rules_version": "match/v1", "retired_metric": 0.5,`, 1)
+	data := strings.Replace(string(good), `"rules_version": "match/v2",`, `"rules_version": "match/v2", "retired_metric": 0.5,`, 1)
 	data = strings.Replace(data, `"bench_version": 1,`, `"bench_version": 1, "comparison": {"verdict": "improved", "old_field": 1},`, 1)
 	if data == string(good) || !strings.Contains(data, "retired_metric") {
 		t.Fatal("replacement did not apply")
@@ -78,7 +78,7 @@ func TestResultsReadScoresLeniently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Scores.RulesVersion != "match/v1" || r.Comparison == nil || r.Comparison.Verdict != VerdictImproved || len(r.Fixtures[0].Runs[0].Observations) != 3 {
+	if r.Scores.RulesVersion != "match/v2" || r.Comparison == nil || r.Comparison.Verdict != VerdictImproved || len(r.Fixtures[0].Runs[0].Observations) != 3 {
 		t.Errorf("scores %+v comparison %+v", r.Scores.RulesVersion, r.Comparison)
 	}
 }
@@ -160,7 +160,7 @@ func TestSummary(t *testing.T) {
 	r.Summary(&b)
 	out := b.String()
 	for _, want := range []string{
-		"harness claude-code 2.1.0 (model sonnet), 1 fixture(s) × 1 trial(s), rules match/v1",
+		"harness claude-code 2.1.0 (model sonnet), 1 fixture(s) × 1 trial(s), rules match/v2",
 		"estimate $4.50 – $6.75, budget $20.00; reported $3.21, charged $3.50 over 9 executions",
 		"f1       1      completed  3",
 		"candidate  correctness   2         0.50 (1/2)",

@@ -56,38 +56,47 @@ const minRelocatableChars = 20
 
 // Check verifies one evidence item against the snapshot.
 func Check(snapshotDir string, e contract.Evidence) contract.EvidenceCheck {
+	c, _ := check(snapshotDir, e)
+	return c
+}
+
+// check is Check, also returning the lines the excerpt matched when the
+// item is verified or relocated (zero otherwise). A verified check records
+// no lines, and its match may lie anywhere inside the cited range, so a
+// caller that needs where a verified excerpt matched recomputes it here.
+func check(snapshotDir string, e contract.Evidence) (contract.EvidenceCheck, span) {
 	if e.Kind != contract.EvidenceSource {
 		return contract.EvidenceCheck{Status: contract.CheckNotVerifiable,
-			Detail: "execution evidence cannot be checked: the audit policy does not permit agents to run commands, so the result was not observed during this run"}
+			Detail: "execution evidence cannot be checked: the audit policy does not permit agents to run commands, so the result was not observed during this run"}, span{}
 	}
 	data, lineCount, failed := readSnapshotFile(snapshotDir, e.Path)
 	if failed != nil {
-		return *failed
+		return *failed, span{}
 	}
 	// The end line may run past the file: the excerpt match decides.
 	if e.StartLine < 1 || e.EndLine < e.StartLine || e.StartLine > lineCount {
-		return outsideFile(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}, lineCount)
+		return outsideFile(contract.Location{Path: e.Path, StartLine: e.StartLine, EndLine: e.EndLine}, lineCount), span{}
 	}
 	file := normalize(string(data))
 	excerpt := normalize(e.Excerpt)
 	if len(excerpt) == 0 {
-		return contract.EvidenceCheck{Status: contract.CheckMismatch, Detail: "excerpt is empty"}
+		return contract.EvidenceCheck{Status: contract.CheckMismatch, Detail: "excerpt is empty"}, span{}
 	}
 	matches := find(file, excerpt)
 	for _, m := range matches {
 		if m.start >= e.StartLine && m.end <= e.EndLine {
 			return contract.EvidenceCheck{Status: contract.CheckVerified,
-				Detail: fmt.Sprintf("excerpt found at %s:%d-%d", e.Path, m.start, m.end)}
+				Detail: fmt.Sprintf("excerpt found at %s:%d-%d", e.Path, m.start, m.end)}, m
 		}
 	}
 	if len(matches) > 0 && excerptChars(excerpt) >= minRelocatableChars {
 		best := nearest(matches, e.StartLine)
 		return contract.EvidenceCheck{Status: contract.CheckRelocated,
 			Detail:          fmt.Sprintf("excerpt not at cited lines %d-%d but found at %d-%d", e.StartLine, e.EndLine, best.start, best.end),
-			ActualStartLine: best.start, ActualEndLine: best.end}
+			ActualStartLine: best.start, ActualEndLine: best.end}, best
 	}
 	return contract.EvidenceCheck{Status: contract.CheckMismatch,
-		Detail: fmt.Sprintf("excerpt does not appear at %s:%d-%d", e.Path, e.StartLine, e.EndLine)}
+		Detail: fmt.Sprintf("excerpt does not appear at %s:%d-%d", e.Path, e.StartLine, e.EndLine)}, span{}
 }
 
 // CheckLocations checks each finding location.

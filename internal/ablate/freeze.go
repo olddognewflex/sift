@@ -35,8 +35,9 @@ func Freeze(run *storage.Run, data []byte, now time.Time) (contract.AblationSpec
 		return contract.AblationSpec{}, contract.AblationRun{}, err
 	}
 	// O_EXCL: a run freezes its spec once; an existing copy is never
-	// replaced, whatever it holds.
-	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444)
+	// replaced, whatever it holds. 0o400: read-only, and owner-only,
+	// because a spec holds task prompts and hidden probe files.
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return contract.AblationSpec{}, contract.AblationRun{}, fmt.Errorf("run %s already has a frozen ablation spec", run.ID)

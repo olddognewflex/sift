@@ -1,6 +1,8 @@
 package bench
 
 import (
+	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olddognewflex/sift/internal/config"
 	"github.com/olddognewflex/sift/internal/contract"
+	"github.com/olddognewflex/sift/internal/cost"
+	"github.com/olddognewflex/sift/internal/inventory"
 )
 
 const fixturesDir = "testdata/fixtures"
@@ -16,8 +21,8 @@ const fixturesDir = "testdata/fixtures"
 // Totals across all benchmark fixtures. Changing a key changes these on
 // purpose; an accidental edit fails here.
 const (
-	wantDefects = 12
-	wantDecoys  = 8
+	wantDefects = 18
+	wantDecoys  = 11
 	wantKnown   = 1
 )
 
@@ -36,7 +41,7 @@ func TestBenchFixturesLoad(t *testing.T) {
 	for _, f := range fs {
 		names = append(names, f.Name)
 	}
-	if want := []string{"invoicer", "jobrunner", "ledger"}; !slices.Equal(names, want) {
+	if want := []string{"invoicer", "jobrunner", "ledger", "shortlink"}; !slices.Equal(names, want) {
 		t.Fatalf("fixtures: got %v, want %v", names, want)
 	}
 }
@@ -78,6 +83,42 @@ func TestBenchFixturesCoverage(t *testing.T) {
 	if total.defects != wantDefects || total.decoys != wantDecoys || total.known != wantKnown {
 		t.Errorf("totals: got %d defects, %d decoys, %d known; want %d, %d, %d",
 			total.defects, total.decoys, total.known, wantDefects, wantDecoys, wantKnown)
+	}
+}
+
+// An opt-in reviewer runs only on fixtures whose key scores it; the
+// default reviewers run everywhere.
+func TestFixtureConfigReviewers(t *testing.T) {
+	cfg := config.Default()
+	cfg.Audit.Reviewers = contract.ReviewerNames()
+	want := map[string][]string{
+		"invoicer":  {"architecture", "correctness"},
+		"jobrunner": {"architecture", "correctness"},
+		"ledger":    {"architecture", "correctness"},
+		"shortlink": {"architecture", "correctness", "instructions"},
+	}
+	for _, f := range loadBenchFixtures(t) {
+		if got := fixtureConfig(cfg, f).Audit.Reviewers; !slices.Equal(got, want[f.Name]) {
+			t.Errorf("%s: reviewers %v, want %v", f.Name, got, want[f.Name])
+		}
+	}
+	if !slices.Equal(cfg.Audit.Reviewers, contract.ReviewerNames()) {
+		t.Errorf("fixtureConfig modified its input: %v", cfg.Audit.Reviewers)
+	}
+}
+
+// The budget figures in docs/benchmark.md and the Makefile come from this
+// estimate (claude-code, default settings, one trial); update them with it.
+func TestBenchEstimateMatchesDocs(t *testing.T) {
+	cfg := config.Default()
+	cfg.Audit.Reviewers = contract.ReviewerNames()
+	var per []contract.CostEstimate
+	for _, f := range loadBenchFixtures(t) {
+		per = append(per, cost.ForAudit(fixtureConfig(cfg, f), len(f.Files), true))
+	}
+	high := cost.Total(per...).HighUSD
+	if math.Abs(high-25.56) > 1e-9 || RecommendedBudget(high, cfg) != 39 {
+		t.Errorf("high estimate $%.2f, recommended budget $%.0f; docs say $25.56 and $39", high, RecommendedBudget(high, cfg))
 	}
 }
 
@@ -126,6 +167,46 @@ func TestBenchFixtureLedgerVets(t *testing.T) {
 	needTool(t, "go")
 	dir := copyFixtureRepo(t, "ledger")
 	runTool(t, dir, []string{"GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local"}, "go", "vet", "./...")
+}
+
+func TestBenchFixtureShortlinkVets(t *testing.T) {
+	needTool(t, "go")
+	dir := copyFixtureRepo(t, "shortlink")
+	runTool(t, dir, []string{"GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off", "GOTOOLCHAIN=local"}, "go", "vet", "./...")
+}
+
+// The instructions reviewer reviews what the inventory lists, so every
+// file the shortlink key cites must be inventoried as text.
+func TestBenchFixtureShortlinkInventory(t *testing.T) {
+	dir := copyFixtureRepo(t, "shortlink")
+	inv, warnings, err := inventory.Build(dir, inventory.Options{RunID: "run", SnapshotDigest: "digest"})
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("inventory: %v, warnings %v", err, warnings)
+	}
+	got := map[string]contract.InstructionKind{}
+	for _, f := range inv.Files {
+		if f.Content == contract.ContentText {
+			got[f.Path] = f.Kind
+		}
+	}
+	want := map[string]contract.InstructionKind{
+		"AGENTS.md":                       contract.InstructionRoot,
+		".github/copilot-instructions.md": contract.InstructionRule,
+		".claude/skills/release/SKILL.md": contract.InstructionSkill,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("inventoried text files = %v, want %v", got, want)
+	}
+	for _, f := range loadBenchFixtures(t) {
+		if f.Name != "shortlink" {
+			continue
+		}
+		for _, e := range f.Key.Entries {
+			if _, ok := want[e.Locations[0].Path]; !ok {
+				t.Errorf("%s cites %s, which is not inventoried", e.ID, e.Locations[0].Path)
+			}
+		}
+	}
 }
 
 func TestBenchFixtureInvoicerCompiles(t *testing.T) {

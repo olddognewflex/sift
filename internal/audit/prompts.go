@@ -34,7 +34,9 @@ Survey this repository and return the discovery report.
 `, rev, l)
 }
 
-func reviewPrompt(rev string, task contract.ReviewTask, max int, d contract.DiscoveryReport, l limits) string {
+// reviewPrompt is a reviewer's task input. inv is the instruction
+// inventory, given only to the instructions reviewer.
+func reviewPrompt(rev string, task contract.ReviewTask, max int, d contract.DiscoveryReport, inv *contract.InstructionInventory, l limits) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Task: %s review\n\n", task.Category)
 	fmt.Fprintf(&b, "Source revision: %s\nWorking directory: repository root (read-only snapshot)\n%s\n", rev, l)
@@ -44,6 +46,14 @@ func reviewPrompt(rev string, task contract.ReviewTask, max int, d contract.Disc
 		for _, f := range task.Focus {
 			fmt.Fprintf(&b, "- %s\n", f)
 		}
+		b.WriteString("\n")
+	}
+	if inv != nil {
+		b.WriteString("## Instruction inventory\n\nThe agent-facing files Sift found in the snapshot, sorted by path. Review the `text` files. `binary` and `oversized` files were not read; do not open them. `skipped` paths are not in the snapshot.\n\n")
+		writeJSON(&b, struct {
+			Files   []contract.InstructionFile `json:"files"`
+			Skipped []contract.InventorySkip   `json:"skipped"`
+		}{inv.Files, inv.Skipped})
 		b.WriteString("\n")
 	}
 	b.WriteString("## Discovery context\n\nVerify this against the source before relying on it.\n\n")
@@ -89,11 +99,17 @@ func writeJSON(b *strings.Builder, v any) {
 func planReview(runID string, reviewers []string, max int, d contract.DiscoveryReport) contract.ReviewPlan {
 	plan := contract.ReviewPlan{Header: contract.NewHeader(contract.KindReviewPlan, runID), MaxFindingsPerRun: max}
 	for _, r := range reviewers {
+		focus := d.CriticalPaths
+		if contract.Category(r) == contract.CategoryInstructions {
+			// Code paths would pull it toward code review; its input is
+			// the instruction inventory.
+			focus = []string{}
+		}
 		plan.Tasks = append(plan.Tasks, contract.ReviewTask{
 			ID:       reviewTaskID(r),
 			Agent:    r,
 			Category: contract.Category(r),
-			Focus:    d.CriticalPaths,
+			Focus:    focus,
 		})
 	}
 	return plan

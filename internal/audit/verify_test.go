@@ -175,11 +175,11 @@ func TestVerifyFixedAndStillPresent(t *testing.T) {
 			t.Errorf("no execution recorded for %s", id)
 		}
 	}
-	// The task graph is verification → report; Pruv is archived at v3.
+	// The task graph is verification → report; Pruv is archived at v4.
 	if len(m.Tasks) != 2 || m.Tasks[0].ID != taskVerification || m.Tasks[1].ID != contract.TaskReport || !slices.Equal(m.Tasks[1].DependsOn, []string{taskVerification}) {
 		t.Errorf("tasks = %+v", m.Tasks)
 	}
-	if len(m.Agents) != 1 || m.Agents[0].Name != "pruv" || m.Agents[0].Version != "3" || !res.Run.Exists("agents/pruv.md") {
+	if len(m.Agents) != 1 || m.Agents[0].Name != "pruv" || m.Agents[0].Version != "4" || !res.Run.Exists("agents/pruv.md") {
 		t.Errorf("agents = %+v", m.Agents)
 	}
 	if m.Cost == nil || m.Cost.Estimate.Kind != "verify" || m.Cost.Actual.PruvExecutions != 2 {

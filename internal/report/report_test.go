@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -368,5 +369,36 @@ func TestGenerateVerifyRunEdgeCases(t *testing.T) {
 	section = section[:strings.Index(section[4:], "###")+4]
 	if strings.Contains(section, "**Pruv") || !strings.Contains(section, "snapshot identical to the audited one") {
 		t.Errorf("identical-snapshot section:\n%s", section)
+	}
+}
+
+// A skip reason naming many unread files is kept whole in the
+// limitations and in review coverage; a failure's error is still clipped.
+func TestSkippedTaskReasonKeptWhole(t *testing.T) {
+	var unread []string
+	for i := range 12 {
+		unread = append(unread, fmt.Sprintf("docs/agents/very-long-instruction-file-name-%02d.md (binary)", i))
+	}
+	reason := "no agent-facing text file was inventoried; 12 inventoried file(s) were not read and are unreviewed: " + strings.Join(unread, ", ")
+	failure := strings.Repeat("x", 400)
+	d := &Data{
+		Manifest: contract.Manifest{Status: contract.RunCompleted, Tasks: []contract.TaskState{
+			{ID: "review-instructions", Status: contract.TaskSkipped, Error: reason},
+			{ID: "review-correctness", Status: contract.TaskFailed, Error: failure},
+		}},
+		Plan: &contract.ReviewPlan{Tasks: []contract.ReviewTask{
+			{ID: "review-instructions", Agent: "instructions", Category: contract.CategoryInstructions},
+			{ID: "review-correctness", Agent: "correctness", Category: contract.CategoryCorrectness},
+		}},
+	}
+	lims := strings.Join(d.limitations(), "\n")
+	coverage := d.architectureAudit()
+	for _, out := range []string{lims, coverage} {
+		if !strings.Contains(out, reason) {
+			t.Errorf("skip reason clipped:\n%s", out)
+		}
+		if strings.Contains(out, failure) || !strings.Contains(out, failure[:300]+"…") {
+			t.Errorf("failure error not clipped to 300 bytes:\n%s", out)
+		}
 	}
 }

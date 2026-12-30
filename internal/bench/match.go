@@ -12,7 +12,7 @@ import (
 // Matching rules (docs/benchmark.md). Changing them changes every score,
 // so bump RulesVersion with any change.
 const (
-	RulesVersion = "match/v1"
+	RulesVersion = "match/v2"
 	// LineTolerance widens each key location on both sides.
 	LineTolerance = 3
 	// MaxLocationSpan is the longest observation location, in lines, that

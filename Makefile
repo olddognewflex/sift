@@ -56,7 +56,7 @@ conformance:
 # harness and scores the findings. Costs money (Claude) or Kiro credits.
 # Without BENCH_BUDGET it only prints the cost estimate and spends nothing:
 #   make bench                    # estimate only
-#   make bench BENCH_BUDGET=26    # run within $26 (the estimate prints this)
+#   make bench BENCH_BUDGET=39    # run within $39 (the estimate prints this)
 # Optional: BENCH_TRIALS=<1-10>, BENCH_FIXTURES=ledger,invoicer, and
 # BENCH_UPDATE_BASELINE=1 to rewrite bench/baseline.json. Each is passed
 # only when set, so SIFT_BENCH_* values exported in the shell apply to

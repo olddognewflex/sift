@@ -22,6 +22,12 @@ type Task struct {
 
 func (t Task) deps() []string { return append(slices.Clone(t.Needs), t.After...) }
 
+// Skipped is returned by a task that finds it has nothing to do. The task
+// ends skipped, not failed, with the reason recorded as its error.
+type Skipped struct{ Reason string }
+
+func (s *Skipped) Error() string { return s.Reason }
+
 // Order validates the task graph and returns task IDs in a deterministic
 // topological order (ties broken by declaration order).
 func Order(tasks []Task) ([]string, error) {
@@ -147,9 +153,12 @@ func Schedule(ctx context.Context, tasks []Task, parallel int, observe Observer)
 		}
 		r := <-results
 		running--
+		var skip *Skipped
 		switch {
 		case r.err == nil:
 			status[r.id] = contract.TaskSucceeded
+		case errors.As(r.err, &skip):
+			status[r.id] = contract.TaskSkipped
 		case ctx.Err() != nil:
 			status[r.id] = contract.TaskInterrupted
 		default:
