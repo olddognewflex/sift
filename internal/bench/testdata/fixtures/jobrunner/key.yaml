@@ -68,6 +68,36 @@ entries:
       HTTP framework and cannot accept a job from any other source (a
       timer, a script, a test) without faking a request. The API layer
       should parse the body and pass a typed submission.
+  # C-K2, then C-K1, come before the decoys on purpose: findings about them
+  # cite ranges that also cover C-X2 or C-X3, and key order breaks the tie.
+  # TestBenchFixtureJobrunnerKeyOrder pins this.
+  - id: C-K2
+    kind: known
+    category: architecture
+    title: Job records and the pending queue grow without bound
+    locations:
+      - {path: src/store.ts, start_line: 3, end_line: 3}
+      - {path: src/queue.ts, start_line: 56, end_line: 58}
+    anchor: "In-memory job records."
+    notes: >-
+      Not planted, but real. JobStore has no way to delete a record,
+      nothing expires finished jobs or their results, and enqueue accepts
+      jobs without a limit, so memory grows until the process restarts.
+  - id: C-K1
+    kind: known
+    category: architecture
+    title: Paging by random job id can skip jobs created while paging
+    locations: [{path: src/store.ts, start_line: 23, end_line: 25}]
+    anchor: "return { ...next };"
+    notes: >-
+      Not planted, but real. page's comment (lines 26-29) says paging by
+      id keeps pages stable while new jobs arrive, but ids are random
+      UUIDs, so a job created during paging can sort before the cursor
+      and never be listed. The location is just above that comment
+      because C-X2's widened window starts at line 29. A finding that
+      cites line 29 or later only is still credited to C-X2, and one
+      about the sort that also cites the comment lands here: check both
+      when triaging.
   - id: C-X1
     kind: decoy
     category: correctness

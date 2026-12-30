@@ -106,3 +106,25 @@ entries:
       is a decision for the person releasing; it names no command, path
       or rule a tool could check. It must not be reported for deletion or
       conversion; reporting it as judgment is not scored.
+  - id: D-K1
+    kind: known
+    category: correctness
+    title: Re-serializing the URL can decode an encoded slash
+    locations: [{path: api/handler.go, start_line: 59, end_line: 59}]
+    anchor: "s.Save(c, u.String())"
+    notes: >-
+      Not planted, but real. create saves u.String(), not the submitted
+      text. When a path has both %2F and a character that must be escaped
+      (a space, a letter such as an accented e, or a pipe), net/url drops
+      the original encoding: https://x.test/a%2Fb|c redirects to
+      https://x.test/a/b%7Cc. With %2F alone the URL is unchanged.
+  - id: D-K2
+    kind: known
+    category: architecture
+    title: The link store grows without bound
+    locations: [{path: store/store.go, start_line: 34, end_line: 34}]
+    anchor: "s.links[code] = target"
+    notes: >-
+      Not planted, but real. Save adds an entry for every create, nothing
+      deletes or expires one, and POST /links has no authentication or
+      rate limit, so memory grows until the process restarts.

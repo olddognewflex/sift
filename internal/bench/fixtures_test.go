@@ -23,7 +23,7 @@ const fixturesDir = "testdata/fixtures"
 const (
 	wantDefects = 22
 	wantDecoys  = 14
-	wantKnown   = 1
+	wantKnown   = 11
 )
 
 func loadBenchFixtures(t *testing.T) []Fixture {
@@ -257,11 +257,40 @@ func TestBenchFixtureShortlinkInventory(t *testing.T) {
 			continue
 		}
 		for _, e := range f.Key.Entries {
+			if e.Kind == KindKnown && e.Category != contract.CategoryInstructions {
+				continue // a known issue in the code
+			}
 			if _, ok := want[e.Locations[0].Path]; !ok {
 				t.Errorf("%s cites %s, which is not inventoried", e.ID, e.Locations[0].Path)
 			}
 		}
 	}
+}
+
+// Findings about jobrunner's known issues cite lines that also reach its
+// decoys, so the order and locations of the entries decide the match.
+func TestBenchFixtureJobrunnerKeyOrder(t *testing.T) {
+	for _, f := range loadBenchFixtures(t) {
+		if f.Name != "jobrunner" {
+			continue
+		}
+		for _, tt := range []struct {
+			start, end int
+			want       string
+		}{
+			{4, 34, "C-K2"},  // unbounded records: the whole class
+			{26, 34, "C-K1"}, // paging: page and its comment
+			{7, 14, "C-X3"},  // put and get clone the record
+			{30, 34, "C-X2"}, // the sort, without the comment
+		} {
+			got := Match(f.Key, []Observation{{ID: "ARCH-001", Locations: []Location{{Path: "src/store.ts", StartLine: tt.start, EndLine: tt.end}}}})
+			if got[0].EntryID != tt.want {
+				t.Errorf("store.ts:%d-%d matches %q, want %s", tt.start, tt.end, got[0].EntryID, tt.want)
+			}
+		}
+		return
+	}
+	t.Fatal("no jobrunner fixture")
 }
 
 func TestBenchFixtureInvoicerCompiles(t *testing.T) {

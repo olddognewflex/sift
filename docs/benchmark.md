@@ -116,11 +116,13 @@ source of truth for what each one plants.
 | `shortlink` | Go | URL shortener with agent-facing files: AGENTS.md, Copilot instructions, a release skill | 6 instructions (2 `restates_code`, 2 `enforceable`, 2 `contradicted`) | 3 instructions (`judgment` calls to keep) |
 | `stockroom` | Go | Warehouse stock and holds: store with a journal, reorder policy, HTTP API, unit and HTTP tests | 4 testing | 3 testing |
 
-In total there are 22 defects and 14 decoys, plus one `known` entry in
-`invoicer`. `shortlink` plants only instruction claims, at the first
+In total there are 22 defects and 14 decoys, plus 11 `known` entries for
+real issues nobody planted: `ledger` 3, `invoicer` 3, `jobrunner` 2,
+`shortlink` 2 and `stockroom` 1. `shortlink` plants only instruction claims, at the first
 line of each claim's paragraph; its code has no planted items, so
-findings on it from the other reviewers are unkeyed. `stockroom` plants
-only testing items: its code is meant to be correct, the rest of its
+findings on it from the other reviewers are unkeyed or `known`.
+`stockroom` plants only testing items: its code is meant to be correct
+apart from its `known` entry, the rest of its
 behavior is checked by its suite, and each defect is behavior the suite
 does not check (an untested critical path, a test without assertions, a
 test of a stub, an untested rollback). `ledger`, `invoicer` and
@@ -131,20 +133,31 @@ audits only `stockroom`. The bench builds each fixture repository with
 fixture files. `fixtures_test.go` checks offline that every key loads
 against its source, that every reviewer category has at least one defect
 and one decoy, and these totals. It also checks that `ledger` and
-`shortlink` pass `go vet`, that every file the `shortlink` key cites is
-inventoried, that `stockroom`'s suite passes and still passes with each
+`shortlink` pass `go vet`, that every file an instructions entry of the
+`shortlink` key cites is inventoried, that `stockroom`'s suite passes and still passes with each
 planted defect's behavior broken but fails with each decoy's, that the
 documented budget figures match the estimate, and, when `python3` or
 `tsc` is on the PATH, that `invoicer` compiles and `jobrunner`
 type-checks. The `jobrunner` check supplies minimal Express and Node
 declarations, since the fixture's dependencies are not installed.
 
-Known adjacency: two pairs of entries sit close enough that a finding
-about one can be credited to the other. In `ledger`, A-D2's balance check
+Known adjacency: matching is by location only, so some findings are
+credited to an entry about something else. In `ledger`, A-D2's balance check
 (`transfer.go` 40-46) and A-D1's debit and credit (55-60) are in one
 function, so a race finding that cites the debit call matches A-D1. In
 `invoicer`, B-D2's effect shows in the unpaid count in `summarize`
-(`reports.py` 34), inside B-D3's window. When triaging results, check
+(`reports.py` 34), inside B-D3's window. Several `invoicer` findings about
+`cmd_import` (a failure partway through, a byte order mark, conflicting
+header rows) cite lines inside B-D1's window. In `jobrunner`, a finding
+about a `type` that cannot be made a string (`queue.ts` 33-35) matches
+C-D4. C-K2 and C-K1 are listed before the decoys C-X2 and C-X3, whose
+lines findings about them also cite, so a C-X3 finding that cites from
+the top of the class, or a C-X2 finding that also cites `page`'s comment,
+is counted as `known`. Cross-credit has also produced true positives: in
+the runs of 2026-12-29 and 2026-12-30, B-D4 was credited to a finding
+about a negative `--limit` (its only match in that run) and to one about
+issued invoices being re-taxed (B-K3's issue), and `stockroom`'s E-D2 to
+one about stock counts after a restart. When triaging results, check
 matches on these entries for cross-credit.
 
 ## Answer key
@@ -476,6 +489,46 @@ different claim. Seven were in no key, and two of those issues recur:
 trailing data in `ledger` requests (all three runs) and concurrent `pay`
 commands in `invoicer` (two runs). The keys and the baseline need a
 review before the next comparison.
+
+### Key review after these runs
+
+Every finding that counted against precision in the four runs above was
+checked against the fixture source (SIFT-45). None was a false claim:
+
+| Finding | Runs | Now |
+|---|---|---|
+| `ledger`: data after the first JSON value is ignored | 3 | A-K1 |
+| `ledger`: no authentication | 1 | A-K2 |
+| `ledger`: statements scan all entries | 1 | A-K3 |
+| `invoicer`: concurrent `pay` loses a payment | 2 | B-K2 |
+| `invoicer`: tax rate not stored (was credited to decoy B-X2) | 1 | B-K3 |
+| `jobrunner`: paging skips new jobs (was credited to decoy C-X2) | 1 | C-K1 |
+| `jobrunner`: unbounded job records (was credited to decoy C-X2) | 2 | C-K2 |
+| `shortlink`: encoded slash decoded | 1 | D-K1 |
+| `shortlink`: unbounded link store | 1 | D-K2 |
+| `stockroom`: restarts not in the journal | 2 | E-K1 |
+| `stockroom`: unlogged 500s; a cut journal line that reads as valid | 1 each | fixed in the fixture (`571cb37`) |
+
+The matching rules did not change. Findings credited to a decoy for citing
+nearby lines were handled in the keys: B-X2 is now located at one line,
+and C-K2 and C-K1 come before the decoys in key order.
+
+Rescored with these keys, no run regresses against the 2026-12-03
+baseline: the full run and the control are `no_regression`, the rerun is
+`improved`, and precision is 1.00 in each. That is expected, since the
+keys were extended from these same runs, and it is no evidence about
+future ones.
+
+Whether Pruv v4 is laxer than v2 is not settled. On `ledger`, `invoicer`
+and `jobrunner`, its verdict was `accept` for every candidate in the
+baseline (18) and in the later runs (26, 29 and 30), so most of the
+change is that the reviewers reported more, with unchanged prompts, on a
+newer Claude Code. But one baseline finding, `jobrunner`'s unbounded job
+records, ended as `needs_investigation` and did not count as accepted,
+while v4 rated the same issue `supported_risk` in both runs that reported
+it. That is one issue, worded and cited differently each time. With
+almost no false claims reaching it, these fixtures say little about how
+well Pruv rejects them.
 
 ### Rescoring
 

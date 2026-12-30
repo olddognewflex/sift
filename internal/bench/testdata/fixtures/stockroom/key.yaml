@@ -95,3 +95,14 @@ entries:
       and checks the exact status and body for every case of the switch:
       400 for a bad SKU and a bad quantity, 404 for an unknown hold, 409
       for too little stock, and 500 when the journal is down.
+  - id: E-K1
+    kind: known
+    category: architecture
+    title: The journal does not show where a restart happened
+    locations: [{path: stock/journal.go, start_line: 14, end_line: 20}]
+    anchor: 'OpReceive Op = "receive"'
+    notes: >-
+      Not planted, but real. The README says that on start there are no
+      holds and the counted stock is posted as receipts. The journal has
+      no entry for a start, so to its readers the recount looks like new
+      deliveries and holds open before the restart never end.
