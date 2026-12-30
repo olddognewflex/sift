@@ -110,7 +110,7 @@ func New(d Deps) *cobra.Command {
 		return cfg, storage.Store{Root: dir}, err
 	}
 
-	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), verifyCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load), exportCmd(d, load))
+	root.AddCommand(initCmd(d, &configPath), auditCmd(d, load), verifyCmd(d, load), statusCmd(d, load), findingsCmd(d, load), reportCmd(d, load), exportCmd(d, load), ablateCmd(d, load))
 	return root
 }
 
@@ -593,6 +593,9 @@ candidate findings cannot be exported.`,
 			if m.Verifies != nil {
 				return fmt.Errorf("run %s is a verify run (of %s); export the audit run instead: sift export --run %s", run.ID, m.Verifies.Run, m.Verifies.Run)
 			}
+			if m.Ablation != nil {
+				return fmt.Errorf("run %s is an ablation run; it has no findings to export", run.ID)
+			}
 			if m.Status != contract.RunCompleted {
 				fmt.Fprintf(d.Stdout, "Note: run %s is %s; findings may be incomplete.\n\n", run.ID, m.Status)
 			}
@@ -761,6 +764,9 @@ func printStatus(w io.Writer, run *storage.Run, m *contract.Manifest, status con
 	fmt.Fprintf(w, "Revision:   %s\n", rev)
 	if v := m.Verifies; v != nil {
 		fmt.Fprintf(w, "Verifies:   %s at %s, %d finding(s)\n", v.Run, v.SourceRevision, len(v.Findings))
+	}
+	if a := m.Ablation; a != nil {
+		fmt.Fprintf(w, "Ablation:   spec %s, sha256 %s, frozen %s\n", a.SpecPath, a.SpecSHA256, a.FrozenAt.Local().Format(time.RFC3339))
 	}
 	if r.Dirty {
 		fmt.Fprintf(w, "Dirty tree: %d uncommitted path(s), policy %s\n", len(r.StatusPorcelain), r.DirtyPolicy)

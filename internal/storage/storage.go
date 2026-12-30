@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/olddognewflex/sift/internal/contract"
@@ -46,6 +48,10 @@ const (
 	// ExportIndexFile records them (contract.ExportIndex).
 	ExportDir       = "export"
 	ExportIndexFile = "export/index.json"
+
+	// AblationSpecFile is an ablation run's frozen spec (ADR 0009): the
+	// user's bytes, hashed in the manifest's ablation section.
+	AblationSpecFile = "ablation/spec.yaml"
 )
 
 // ErrNoRuns is returned by Latest when the runs directory has no runs.
@@ -130,7 +136,8 @@ func (s Store) Latest() (*Run, error) {
 }
 
 // LatestAudit returns the most recent audit run, skipping verify runs
-// (ADR 0006) and runs whose manifest cannot be read.
+// (ADR 0006), ablation runs (ADR 0009) and runs whose manifest cannot be
+// read.
 func (s Store) LatestAudit() (*Run, error) {
 	ids, err := s.List()
 	if err != nil {
@@ -138,7 +145,7 @@ func (s Store) LatestAudit() (*Run, error) {
 	}
 	for _, id := range slices.Backward(ids) {
 		run := &Run{ID: id, Dir: filepath.Join(s.Root, id)}
-		if m, err := run.Manifest(); err == nil && m.Verifies == nil {
+		if m, err := run.Manifest(); err == nil && m.Verifies == nil && m.Ablation == nil {
 			return run, nil
 		}
 	}
@@ -161,6 +168,106 @@ func (s Store) VerifiersOf(id string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// CheckOutside refuses a runs directory inside the repository at
+// repoRoot, so a run never writes to the repository it reads, and then
+// creates the runs directory if needed. The runs directory is resolved
+// physically, component by component, so a ".." after a symlink means
+// what the filesystem means by it; a root where that differs from its
+// cleaned path is refused. A missing runs directory is checked
+// through its nearest existing ancestor before anything is created, and
+// the resolved path, not the configured one, is what gets created.
+// Containment is by filesystem identity, not by path string, so case
+// folding and other aliases of the repository are seen through.
+func (s Store) CheckOutside(repoRoot string) error {
+	repo, err := os.Stat(repoRoot)
+	if err != nil {
+		return err
+	}
+	prospective, err := resolvePhysical(s.Root)
+	if err != nil {
+		return err
+	}
+	// Runs are created under filepath.Join(s.Root, id), which cleans ".."
+	// by text. A root where that text and the filesystem disagree (a ".."
+	// after a symlink) would be checked as one directory and written to
+	// as another, so it is refused.
+	if cleaned, err := resolvePhysical(filepath.Clean(s.Root)); err != nil {
+		return err
+	} else if cleaned != prospective {
+		return fmt.Errorf("runs directory %s has \"..\" after a symlink, so it names a different directory than its cleaned path %s; set storage.runs_dir to a path without it", s.Root, filepath.Clean(s.Root))
+	}
+	if err := s.refuseInside(repo, prospective, repoRoot); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(prospective, 0o755); err != nil {
+		return fmt.Errorf("create runs directory: %w", err)
+	}
+	runs, err := resolvePhysical(s.Root)
+	if err != nil {
+		return err
+	}
+	return s.refuseInside(repo, runs, repoRoot)
+}
+
+// refuseInside refuses runs, a physical absolute path, when it or any
+// existing ancestor is the repository directory.
+func (s Store) refuseInside(repo os.FileInfo, runs, repoRoot string) error {
+	for p := runs; ; p = filepath.Dir(p) {
+		if fi, err := os.Stat(p); err == nil && os.SameFile(fi, repo) {
+			return fmt.Errorf("runs directory %s is inside the audited repository %s; set storage.runs_dir elsewhere so the run does not write to the repository", s.Root, repoRoot)
+		}
+		if filepath.Dir(p) == p {
+			return nil
+		}
+	}
+}
+
+// resolvePhysical returns the absolute path dir names on the filesystem,
+// with every symlink resolved. Unlike filepath.Abs it never cleans ".."
+// lexically: each component is applied to the already resolved prefix,
+// so "link/.." is the parent of the link's target. A component that does
+// not exist yet is not a symlink, so it is kept as it is.
+func resolvePhysical(dir string) (string, error) {
+	resolved := string(filepath.Separator)
+	if vol := filepath.VolumeName(dir); vol != "" {
+		resolved = vol + string(filepath.Separator)
+		dir = dir[len(vol):]
+	} else if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		if resolved, err = filepath.EvalSymlinks(wd); err != nil {
+			return "", err
+		}
+	}
+	for _, c := range strings.Split(filepath.ToSlash(dir), "/") {
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+		next := filepath.Join(resolved, c)
+		r, err := filepath.EvalSymlinks(next)
+		switch {
+		case err == nil:
+			resolved = r
+		case errors.Is(err, fs.ErrNotExist):
+			// A dangling symlink is not a missing directory: creating
+			// through it would write wherever it points.
+			if _, lerr := os.Lstat(next); lerr == nil {
+				return "", err
+			}
+			resolved = next
+		default:
+			return "", err
+		}
+	}
+	return resolved, nil
 }
 
 // Resolve opens id, or the latest run when id is empty.

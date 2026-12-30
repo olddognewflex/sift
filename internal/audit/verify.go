@@ -134,6 +134,9 @@ func loadOriginal(store storage.Store, runID string, ids []string) (*verifier, *
 	if om.Verifies != nil {
 		return nil, nil, fmt.Errorf("run %s is a verify run; verify the audit run it checks (%s) instead", orig.ID, om.Verifies.Run)
 	}
+	if om.Ablation != nil {
+		return nil, nil, fmt.Errorf("run %s is an ablation run; it has no findings to verify", orig.ID)
+	}
 	if status, note := storage.EffectiveStatus(om); status == contract.RunRunning {
 		return nil, nil, fmt.Errorf("run %s is still running (%s); verify it after it finishes", orig.ID, note)
 	}

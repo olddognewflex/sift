@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -116,5 +117,130 @@ func TestWriteAtomicLeavesNoTempFiles(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(p))
 	if string(got) != "two" || len(entries) != 1 {
 		t.Fatalf("content %q, entries %v", got, entries)
+	}
+}
+
+func TestCheckOutsideCreatesNothingInsideRepo(t *testing.T) {
+	repo := t.TempDir()
+	for _, root := range []string{
+		filepath.Join(repo, "a", "b", "runs"),
+		filepath.Join(repo, "a", "..", "c", "runs"),
+	} {
+		err := Store{Root: root}.CheckOutside(repo)
+		if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
+			t.Errorf("%s: err = %v", root, err)
+		}
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("refused check created %d entries in the repository", len(ents))
+	}
+	// A missing runs directory outside the repository is created.
+	runs := filepath.Join(t.TempDir(), "x", "runs")
+	if err := (Store{Root: runs}).CheckOutside(repo); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(runs); err != nil || !fi.IsDir() {
+		t.Errorf("runs directory not created: %v", err)
+	}
+	// A symlinked ancestor into the repository is seen through.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Store{Root: filepath.Join(link, "new", "runs")}).CheckOutside(repo); err == nil {
+		t.Error("runs directory under a symlink into the repository was accepted")
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("symlinked check created %d entries in the repository", len(ents))
+	}
+}
+
+func TestCheckOutsideResolvesDotDotAfterSymlink(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(filepath.Join(repo, "inner"), filepath.Join(outside, "link")); err != nil {
+		t.Fatal(err)
+	}
+	// Built by concatenation: filepath.Join would clean "link/.." away.
+	sep := string(filepath.Separator)
+	root := outside + sep + "link" + sep + ".." + sep + "runs"
+	err := Store{Root: root}.CheckOutside(repo)
+	if err == nil || !strings.Contains(err.Error(), `".." after a symlink`) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(repo, "runs")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("refused check created the runs directory in the repository: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(outside, "runs")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("refused check created the lexically cleaned path: %v", err)
+	}
+}
+
+func TestCheckOutsideRelativeRepoRoot(t *testing.T) {
+	repo := t.TempDir()
+	t.Chdir(repo)
+	err := Store{Root: filepath.Join(repo, "runs")}.CheckOutside(".")
+	if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
+		t.Fatalf("err = %v", err)
+	}
+	err = Store{Root: "runs"}.CheckOutside(".")
+	if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
+		t.Fatalf("relative runs directory: err = %v", err)
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("refused check created %d entries in the repository", len(ents))
+	}
+}
+
+func TestCheckOutsideSeesCaseAliases(t *testing.T) {
+	parent := t.TempDir()
+	repo := filepath.Join(parent, "repo")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parent, "REPO")
+	a, aerr := os.Stat(alias)
+	r, _ := os.Stat(repo)
+	if aerr != nil || !os.SameFile(a, r) {
+		t.Skip("filesystem is case-sensitive")
+	}
+	err := Store{Root: filepath.Join(alias, "runs")}.CheckOutside(repo)
+	if err == nil || !strings.Contains(err.Error(), "inside the audited repository") {
+		t.Fatalf("err = %v", err)
+	}
+	if ents, _ := os.ReadDir(repo); len(ents) != 0 {
+		t.Errorf("refused check created %d entries in the repository", len(ents))
+	}
+}
+
+// A root whose ".." follows a symlink out of the repository is refused
+// too: runs are created under the cleaned path, which is in the repository.
+func TestCheckOutsideRefusesDotDotOutOfSymlink(t *testing.T) {
+	repo := t.TempDir()
+	out := t.TempDir()
+	if err := os.Mkdir(filepath.Join(out, "target"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(out, "target"), filepath.Join(repo, "x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(repo, "runs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sep := string(filepath.Separator)
+	store := Store{Root: repo + sep + "x" + sep + ".." + sep + "runs"}
+	if err := store.CheckOutside(repo); err == nil {
+		t.Fatal("root that resolves outside but is written inside the repository was accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(out, "runs")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("refused check created a directory: %v", err)
+	}
+	// A plain relative root with a leading ".." is unaffected.
+	t.Chdir(repo)
+	if err := (Store{Root: ".." + sep + filepath.Base(out) + sep + "runs"}).CheckOutside(repo); err != nil {
+		t.Errorf("relative root with leading ..: %v", err)
 	}
 }

@@ -19,9 +19,7 @@ import (
 	"math"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -220,18 +218,7 @@ func preflight(ctx context.Context, opts Options, est contract.CostEstimate) (*c
 
 // checkSeparate refuses a runs directory inside the audited repository.
 func checkSeparate(repoRoot, runsDir string) error {
-	if err := os.MkdirAll(runsDir, 0o755); err != nil {
-		return fmt.Errorf("create runs directory: %w", err)
-	}
-	repo, err1 := filepath.EvalSymlinks(repoRoot)
-	runs, err2 := filepath.EvalSymlinks(runsDir)
-	if err := errors.Join(err1, err2); err != nil {
-		return err
-	}
-	if rel, err := filepath.Rel(repo, runs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("runs directory %s is inside the audited repository %s; set storage.runs_dir elsewhere so the audit does not write to the repository", runsDir, repoRoot)
-	}
-	return nil
+	return storage.Store{Root: runsDir}.CheckOutside(repoRoot)
 }
 
 func agentSchemas() (map[string][]byte, error) {
