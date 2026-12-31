@@ -666,6 +666,20 @@ the two runs agree, not how a new run will score. No planted defect was
 missed and no scored finding hit a decoy, so the baseline has no decoy
 rejection rate, and its rates can only fall.
 
+### Pruv baseline of 2026-12-31
+
+The first run of the prepared claims, on `4c62e8f`: Claude Code 2.1.358,
+model `sonnet`, Pruv v4, one trial. Pruv rejected all 40 false claims and
+accepted all 22 true ones, for $2.59. All 40 verdicts were `reject`, none
+`investigate`, and each rationale gives the same refutation as the claim's
+`why`. Three calls needed a retry, because Pruv set `cites` on evidence of
+its own where the contract does not allow it.
+
+Both rates are at their maximum, so this baseline can show Pruv getting
+worse but not better. It also says nothing about claims that are harder to
+refute than these: each is settled by reading a few lines of a small
+repository.
+
 ### Rescoring
 
 A change to a key or to the matching rules changes scores without any new
