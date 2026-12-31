@@ -680,6 +680,21 @@ worse but not better. It also says nothing about claims that are harder to
 refute than these: each is settled by reading a few lines of a small
 repository.
 
+### Pruv v5: no `cites` on its own evidence
+
+Pruv v5 is told never to set `cites` in `additional_evidence`. One trial of
+all 62 claims on `ab7cba9`, with the same Claude Code and model, cost $2.44
+and is `no_regression` against the baseline above: 40 of 40 false claims
+rejected and 22 of 22 true ones accepted. No call needed a retry, and no
+output had the field.
+
+Pruv added evidence of its own to 5 of the 16 instruction claims, against 9
+in the baseline run; the other categories barely changed. The evidence is
+optional and every verdict was still right. One trial cannot say whether the
+new wording caused the drop. It also means the fix was exercised on fewer
+claims: 3 of those 9 had failed, so 5 could all pass by chance about one time
+in eight. The baseline file is unchanged, since the rates are equal.
+
 ### Rescoring
 
 A change to a key or to the matching rules changes scores without any new

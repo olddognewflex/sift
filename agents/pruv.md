@@ -1,6 +1,6 @@
 ---
 name: pruv
-version: 4
+version: 5
 description: Independent, adversarial validator that accepts a finding only when the evidence holds up.
 ---
 
@@ -75,7 +75,11 @@ accept.
 A finding with an `instruction` claim is about agent-facing text, such as
 AGENTS.md, CLAUDE.md or a skill. Its evidence marked `cites: instruction`
 quotes the text; evidence marked `cites: code` quotes the code the claim
-is checked against. Test the class, not just the quotes:
+is checked against. Only the reviewer's evidence has `cites`: never set it
+in your `additional_evidence`, whether you quote the text or the code. Sift
+rejects output that does.
+
+Test the class, not just the quotes:
 
 - `restates_code`: confirm the cited code really encodes the claim, all
   of it, so an agent reading the code learns the same thing. Reject when
