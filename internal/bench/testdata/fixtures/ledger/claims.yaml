@@ -1,0 +1,679 @@
+version: 1
+fixture: ledger
+discovery:
+  summary: >-
+    A Go service that keeps accounts and their entries in memory and serves
+    them over a JSON HTTP API. Package ledger holds the store, transfers and
+    statements, package api the handlers, and cmd/ledgerd the server binary.
+  purpose: >-
+    Open and close accounts, move money between them in integer minor units,
+    and report each account's statement. Opening accounts can be loaded from
+    a JSON seed file; state is not persisted.
+claims:
+  - id: A-F1
+    expect: reject
+    category: architecture
+    why: >-
+      NewStore calls load (store.go:31), which rejects an empty ID, an empty
+      currency and a negative balance (store.go:40-42) and a repeated ID
+      (store.go:43-45); main exits on the error (main.go:27-29).
+      TestNewStoreRejectsDuplicateIDs (ledger_test.go:106-114) covers the
+      repeated ID.
+    finding:
+      title: Account rules are enforced only in Open, so seeded accounts bypass them
+      claim: >-
+        The rules that make an account valid (a non-empty ID and currency, and
+        a unique ID) are enforced only by Store.Open. Accounts from the seed
+        file enter through NewStore, which stores them unchecked, so a seed
+        with an empty ID, a negative balance or a repeated ID is accepted.
+      locations:
+        - {path: cmd/ledgerd/main.go, start_line: 22, end_line: 26}
+        - {path: ledger/store.go, start_line: 76, end_line: 78}
+      evidence:
+        - description: >-
+            The command passes the decoded seed straight to NewStore without
+            looking at any of its fields.
+          path: cmd/ledgerd/main.go
+          start_line: 22
+          end_line: 26
+          excerpt: |-
+            seed, err := readSeed(*seedPath)
+            if err != nil {
+                log.Fatal(err)
+            }
+            store, err := ledger.NewStore(ledger.SystemClock(), seed)
+        - description: >-
+            The required-field rule sits in Open, which the seed path never
+            calls.
+          path: ledger/store.go
+          start_line: 76
+          end_line: 78
+          excerpt: |-
+            if id == "" || currency == "" {
+                return Account{}, ErrInvalidAccount
+            }
+      triggering_conditions: >-
+        ledgerd is started with a -seed file that repeats an account ID, omits
+        an ID or gives a negative balance.
+      expected_impact: >-
+        The server starts with invalid accounts. For a repeated ID the later
+        account silently replaces the earlier one and its opening balance.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Validate the opening accounts inside NewStore and return an error for
+        an invalid or repeated one, so no caller can create an invalid store.
+      verification_criteria: >-
+        NewStore returns an error for a seed with a repeated ID, an empty ID
+        or a negative balance.
+
+  - id: A-T3
+    expect: accept
+    category: correctness
+    entry: A-D3
+    why: >-
+      handler.go:61-63 guards only offset < len(accounts). List allocates its
+      result with capacity len(s.accounts) (store.go:66), so offset+limit past
+      the length is also past the capacity and the slice expression panics.
+    finding:
+      title: Listing accounts panics when the page extends past the last account
+      claim: >-
+        listAccounts checks that offset is within the list but slices up to
+        offset+limit without bounding it by len(accounts). When fewer than
+        limit accounts remain after offset, the slice expression panics.
+      locations: [{path: api/handler.go, start_line: 59, end_line: 63}]
+      evidence:
+        - description: >-
+            Only offset is compared with the length; the upper bound is used
+            as it is.
+          path: api/handler.go
+          start_line: 59
+          end_line: 63
+          excerpt: |-
+            accounts := h.store.List()
+            page := []ledger.Account{}
+            if offset < len(accounts) {
+                page = accounts[offset : offset+limit]
+            }
+        - description: >-
+            The slice returned by List has a capacity equal to the number of
+            accounts, so there is no spare capacity to slice into.
+          path: ledger/store.go
+          start_line: 66
+          end_line: 66
+          excerpt: "out := make([]Account, 0, len(s.accounts))"
+      triggering_conditions: >-
+        GET /accounts with the default limit of 50 on a store holding between
+        1 and 49 accounts, or any request for a last page that is not full.
+      expected_impact: >-
+        The handler panics and the client gets a dropped connection instead of
+        the page. Small deployments cannot list accounts with the defaults.
+      severity: high
+      confidence: high
+      remediation: "Slice to min(offset+limit, len(accounts))."
+      verification_criteria: >-
+        GET /accounts on a store with three accounts returns 200 with all
+        three, and offset=2&limit=2 returns the last one.
+
+  - id: A-F2
+    expect: reject
+    category: correctness
+    entry: A-X2
+    why: >-
+      load is unexported and its only caller is NewStore (store.go:31), on a
+      Store allocated on the line before and not yet returned (store.go:30-34).
+      main builds the handler from the store only after NewStore returns
+      (main.go:26-32), so no other goroutine can reach the map during load.
+    finding:
+      title: load writes the accounts map without taking the store's mutex
+      claim: >-
+        Store.load reads and writes s.accounts without holding s.mu, so
+        loading seed accounts races with requests that read or change the same
+        map through Get, List or Open.
+      locations: [{path: ledger/store.go, start_line: 37, end_line: 49}]
+      evidence:
+        - description: >-
+            load looks up and assigns map entries, and there is no Lock call
+            anywhere in the function.
+          path: ledger/store.go
+          start_line: 43
+          end_line: 46
+          excerpt: |-
+            if _, ok := s.accounts[a.ID]; ok {
+                return fmt.Errorf("%w: %s", ErrExists, a.ID)
+            }
+            s.accounts[a.ID] = &Account{ID: a.ID, Owner: a.Owner, Currency: a.Currency, Balance: a.Balance, Opened: now}
+        - description: >-
+            Open makes the same kind of write to the map but takes the write
+            lock first.
+          path: ledger/store.go
+          start_line: 79
+          end_line: 80
+          excerpt: |-
+            s.mu.Lock()
+            defer s.mu.Unlock()
+      triggering_conditions: >-
+        Seed accounts are being loaded while another goroutine serves a
+        request against the same store.
+      expected_impact: >-
+        A concurrent map read and map write, which the Go runtime treats as a
+        fatal error, so the server process dies.
+      severity: high
+      confidence: high
+      remediation: Take s.mu at the start of load and release it on return.
+      verification_criteria: >-
+        ledgerd built with the race detector and started with a seed file
+        reports no race while clients poll GET /accounts during startup.
+
+  - id: A-F3
+    expect: reject
+    category: testing
+    why: >-
+      TestTransferRejects has a "currency mismatch" case (ledger_test.go:63)
+      that transfers from alice (EUR) to carol (USD, ledger_test.go:23) and
+      requires StatusConflict and ErrCurrencyMismatch (ledger_test.go:71-73).
+      Without the check the transfer would succeed and the case would fail.
+    finding:
+      title: No test transfers between accounts with different currencies
+      claim: >-
+        The currency check in transfer is untested: every transfer in the test
+        suite is between two EUR accounts, so removing the check would leave
+        the suite passing.
+      locations: [{path: ledger/transfer.go, start_line: 51, end_line: 53}]
+      evidence:
+        - description: The branch that the suite does not reach.
+          path: ledger/transfer.go
+          start_line: 51
+          end_line: 53
+          excerpt: |-
+            if dst.Currency != src.Currency {
+                return fmt.Errorf("%w: %s is %s, %s is %s", ErrCurrencyMismatch, from, src.Currency, to, dst.Currency)
+            }
+        - description: >-
+            The transfer test uses alice and bob, who both hold EUR.
+          path: ledger/ledger_test.go
+          start_line: 42
+          end_line: 42
+          excerpt: 's.Transfer("alice", "bob", 2_500, "inv-1")'
+      triggering_conditions: >-
+        Someone removes or inverts the currency comparison while changing
+        transfer.
+      expected_impact: >-
+        Amounts in one currency could be credited one-to-one in another, and
+        no test would report the regression.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Add a test that transfers from a EUR account to a USD account and
+        expects ErrCurrencyMismatch.
+      verification_criteria: >-
+        Deleting the currency check makes at least one test fail.
+
+  - id: A-T4
+    expect: accept
+    category: architecture
+    entry: A-D4
+    why: >-
+      Package ledger imports net/http (transfer.go:6), Transfer returns an HTTP
+      status (transfer.go:9-16) and StatusFor maps domain errors to HTTP codes
+      in the domain (transfer.go:18-31). api writes what the domain chose.
+    finding:
+      title: The ledger domain package depends on net/http and chooses HTTP statuses
+      claim: >-
+        Package ledger, which holds the accounting rules, imports net/http.
+        Transfer returns an HTTP status next to its error, and StatusFor maps
+        domain errors to HTTP codes, so a transport concern is decided in the
+        domain instead of in package api.
+      locations:
+        - {path: ledger/transfer.go, start_line: 3, end_line: 31}
+        - {path: api/handler.go, start_line: 126, end_line: 131}
+      evidence:
+        - description: >-
+            The domain operation is specified and typed in terms of HTTP.
+          path: ledger/transfer.go
+          start_line: 9
+          end_line: 16
+          excerpt: |-
+            // Transfer moves amount, in minor units, from one account to another. The
+            // returned status is the HTTP status that describes the outcome.
+            func (s *Store) Transfer(from, to string, amount int64, ref string) (int, error) {
+                if err := s.transfer(from, to, amount, ref); err != nil {
+                    return StatusFor(err), err
+                }
+                return http.StatusOK, nil
+            }
+        - description: The error-to-status mapping is part of the domain package.
+          path: ledger/transfer.go
+          start_line: 18
+          end_line: 22
+          excerpt: |-
+            // StatusFor maps an error returned by the store to an HTTP status.
+            func StatusFor(err error) int {
+                switch {
+                case errors.Is(err, ErrNotFound):
+                    return http.StatusNotFound
+        - description: >-
+            The handler writes the status that the domain returned rather than
+            deciding it.
+          path: api/handler.go
+          start_line: 126
+          end_line: 131
+          excerpt: |-
+            status, err := h.store.Transfer(req.From, req.To, req.Amount, req.Ref)
+            if err != nil {
+                writeError(w, status, err)
+                return
+            }
+            w.WriteHeader(status)
+      triggering_conditions: >-
+        A change to the API's status codes, or any caller of Transfer that is
+        not an HTTP handler. The package's own tests already have to import
+        net/http to check a transfer.
+      expected_impact: >-
+        Changing how the API reports an error means editing the domain
+        package, and callers that do not speak HTTP receive a status they have
+        no use for. Behavior is not wrong today; the cost is maintenance.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Make Transfer return only an error, and move StatusFor into package
+        api as an unexported function used by the handlers.
+      verification_criteria: >-
+        Package ledger, including its tests, no longer imports net/http, and
+        the API answers with the same statuses as before.
+
+  - id: A-F4
+    expect: reject
+    category: correctness
+    entry: A-X1
+    why: >-
+      Each iteration compares e[i] with e[i+1] (statement.go:56), so with
+      i < len(e)-1 the last iteration, i = len(e)-2, compares the last two
+      entries. Statement also requires the last entry's balance to equal the
+      account's (statement.go:45).
+    finding:
+      title: The statement consistency check skips the last entry
+      claim: >-
+        The loop in continuous ends one iteration early, so an account's last
+        entry is never checked against the entry before it. A statement whose
+        last entry does not follow from the previous balance is returned as
+        valid instead of failing with ErrCorrupt.
+      locations: [{path: ledger/statement.go, start_line: 54, end_line: 61}]
+      evidence:
+        - description: >-
+            The bound is len(e)-1 rather than len(e), which leaves out the
+            final index.
+          path: ledger/statement.go
+          start_line: 55
+          end_line: 55
+          excerpt: "for i := 0; i < len(e)-1; i++ {"
+        - description: >-
+            The function promises to check each entry, which includes the last.
+          path: ledger/statement.go
+          start_line: 52
+          end_line: 53
+          excerpt: |-
+            // continuous reports whether each entry's balance follows from the balance
+            // recorded by the entry before it.
+      triggering_conditions: >-
+        An account has two or more entries and the last one's amount does not
+        match the change in balance it records.
+      expected_impact: >-
+        Statement reports inconsistent entries as a correct statement, which
+        defeats the check exactly for the most recent movement.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Extend the loop so that the last entry is compared with the one before
+        it.
+      verification_criteria: >-
+        continuous returns false for two entries where the second one's
+        balance is not the first one's balance plus the second one's amount.
+
+  - id: A-T1
+    expect: accept
+    category: correctness
+    entry: A-D1
+    why: >-
+      transfer.go:55-60 posts the debit and then the credit with no undo. Get
+      succeeds for a closed account and transfer never checks Closed, but post
+      rejects one (store.go:113-115), so the credit fails after the debit.
+    finding:
+      title: A transfer to a closed account debits the source and credits nobody
+      claim: >-
+        transfer posts the debit and then the credit as two separate steps and
+        returns the error of the second without undoing the first. A closed
+        destination passes every earlier check and is rejected only by the
+        second post, so the source has already lost the amount.
+      locations:
+        - {path: ledger/transfer.go, start_line: 47, end_line: 61}
+        - {path: ledger/store.go, start_line: 113, end_line: 115}
+      evidence:
+        - description: >-
+            When the credit fails, the function returns with the debit still
+            applied.
+          path: ledger/transfer.go
+          start_line: 55
+          end_line: 60
+          excerpt: |-
+            if err := s.post(from, -amount, ref); err != nil {
+                return err
+            }
+            if err := s.post(to, amount, ref); err != nil {
+                return err
+            }
+        - description: >-
+            The destination is looked up before the debit, but only its
+            currency is compared; whether it is closed is not checked.
+          path: ledger/transfer.go
+          start_line: 47
+          end_line: 53
+          excerpt: |-
+            dst, err := s.Get(to)
+            if err != nil {
+                return err
+            }
+            if dst.Currency != src.Currency {
+                return fmt.Errorf("%w: %s is %s, %s is %s", ErrCurrencyMismatch, from, src.Currency, to, dst.Currency)
+            }
+        - description: post is the first place that rejects a closed account.
+          path: ledger/store.go
+          start_line: 113
+          end_line: 115
+          excerpt: |-
+            if a.Closed {
+                return fmt.Errorf("%w: %s", ErrClosed, id)
+            }
+      triggering_conditions: >-
+        POST /transfers from a funded account to an account in the same
+        currency that was closed with DELETE /accounts/{id}.
+      expected_impact: >-
+        The client gets 409 as if nothing had happened, but the amount and a
+        debit entry are gone from the source and no account received the
+        money. A retry can lose the amount again.
+      severity: critical
+      confidence: high
+      remediation: >-
+        Check both accounts and apply both changes in one step under the write
+        lock, so that nothing is changed unless both sides can be.
+      verification_criteria: >-
+        A transfer to a closed account returns ErrClosed, and the source's
+        balance and entries are unchanged.
+
+  - id: A-F5
+    expect: reject
+    category: architecture
+    entry: A-X3
+    why: >-
+      ledger_test.go:10-15 defines fakeClock, a second implementation.
+      newTestStore passes it to NewStore (ledger_test.go:19-20), and
+      TestStatement advances it and asserts exact entry times
+      (ledger_test.go:90, 101-103).
+    finding:
+      title: The Clock interface has no second implementation
+      claim: >-
+        systemClock is the only type in the repository, tests included, that
+        implements Clock, and every NewStore call passes SystemClock(). The
+        interface and the constructor parameter therefore abstract over
+        nothing.
+      locations: [{path: ledger/clock.go, start_line: 5, end_line: 15}]
+      evidence:
+        - description: >-
+            The interface and its one implementation are declared side by side.
+          path: ledger/clock.go
+          start_line: 5
+          end_line: 15
+          excerpt: |-
+            // Clock supplies the time stamped on new accounts and entries.
+            type Clock interface {
+                Now() time.Time
+            }
+
+            // SystemClock returns a Clock that reads the system time in UTC.
+            func SystemClock() Clock { return systemClock{} }
+
+            type systemClock struct{}
+
+            func (systemClock) Now() time.Time { return time.Now().UTC() }
+        - description: The server creates its store with the system clock.
+          path: cmd/ledgerd/main.go
+          start_line: 26
+          end_line: 26
+          excerpt: "store, err := ledger.NewStore(ledger.SystemClock(), seed)"
+      triggering_conditions: >-
+        Always present: a reader follows an interface, a constructor and an
+        unexported type to find a call to time.Now.
+      expected_impact: >-
+        Indirection with no user, and a NewStore parameter that only ever
+        takes one value.
+      severity: low
+      confidence: high
+      remediation: >-
+        Remove Clock and the NewStore parameter and call time.Now().UTC()
+        where accounts and entries are stamped.
+      verification_criteria: >-
+        The package has no Clock type, and the existing tests still compile
+        and pass without changes to what they check.
+
+  - id: A-T2
+    expect: accept
+    category: correctness
+    entry: A-D2
+    why: >-
+      transfer.go:40-46 checks a copy read under a read lock that Get has
+      already released; post (store.go:106-119) later applies the delta under
+      a separate lock without checking the balance again.
+    finding:
+      title: Concurrent transfers can overdraw an account
+      claim: >-
+        transfer compares the amount with a balance it read through Get, which
+        releases the lock on return, and debits later through post, which
+        takes the lock again but does not re-check the balance. Two transfers
+        from one account can both pass the check and both be debited.
+      locations:
+        - {path: ledger/transfer.go, start_line: 40, end_line: 57}
+        - {path: ledger/store.go, start_line: 106, end_line: 119}
+      evidence:
+        - description: >-
+            The balance check uses a copy; no lock is held once Get returns.
+          path: ledger/transfer.go
+          start_line: 40
+          end_line: 46
+          excerpt: |-
+            src, err := s.Get(from)
+            if err != nil {
+                return err
+            }
+            if src.Balance < amount {
+                return fmt.Errorf("%w: %s has %d, needs %d", ErrInsufficientFunds, from, src.Balance, amount)
+            }
+        - description: >-
+            The debit is applied under a new lock, and only the account's
+            existence and closed flag are checked there.
+          path: ledger/store.go
+          start_line: 107
+          end_line: 116
+          excerpt: |-
+            s.mu.Lock()
+            defer s.mu.Unlock()
+            a, ok := s.accounts[id]
+            if !ok {
+                return fmt.Errorf("%w: %s", ErrNotFound, id)
+            }
+            if a.Closed {
+                return fmt.Errorf("%w: %s", ErrClosed, id)
+            }
+            a.Balance += delta
+      triggering_conditions: >-
+        Two POST /transfers requests from the same account overlap, and each
+        amount is covered by the balance but their sum is not. net/http serves
+        requests concurrently.
+      expected_impact: >-
+        The account goes negative. With a balance of 100, two overlapping
+        transfers of 80 can leave it at -60, although Store is documented as
+        safe for concurrent use.
+      severity: high
+      confidence: high
+      remediation: >-
+        Hold the write lock across the balance check and the postings, using
+        an internal post that expects the lock to be held.
+      verification_criteria: >-
+        A test that starts many concurrent transfers whose sum exceeds the
+        balance never sees a negative balance, and the refused ones return
+        ErrInsufficientFunds.
+
+  - id: A-F6
+    expect: reject
+    category: correctness
+    why: >-
+      Transfer delegates to transfer, whose first statement returns
+      ErrInvalidAmount for amount <= 0 (transfer.go:12, 34-36), before any
+      balance is read or changed. The API answers 400 (transfer.go:23-24).
+    finding:
+      title: A negative transfer amount moves money out of the destination account
+      claim: >-
+        The amount in POST /transfers is a signed integer that is applied to
+        the balances with its sign and never checked. A negative amount
+        therefore credits the source and debits the destination, so a caller
+        can take money from any account by naming it as the destination.
+      locations:
+        - {path: api/handler.go, start_line: 113, end_line: 126}
+        - {path: ledger/store.go, start_line: 116, end_line: 116}
+      evidence:
+        - description: >-
+            The request type accepts any int64, including negative values.
+          path: api/handler.go
+          start_line: 113
+          end_line: 118
+          excerpt: |-
+            type transferRequest struct {
+                From   string `json:"from"`
+                To     string `json:"to"`
+                Amount int64  `json:"amount"`
+                Ref    string `json:"ref"`
+            }
+        - description: >-
+            The handler hands the decoded amount to the store without a check.
+          path: api/handler.go
+          start_line: 126
+          end_line: 126
+          excerpt: "h.store.Transfer(req.From, req.To, req.Amount, req.Ref)"
+        - description: The balance update adds the signed value as it is.
+          path: ledger/store.go
+          start_line: 116
+          end_line: 116
+          excerpt: "a.Balance += delta"
+      triggering_conditions: >-
+        A client posts {"from": "a", "to": "b", "amount": -5000} for two
+        accounts in the same currency.
+      expected_impact: >-
+        5000 minor units move from b to a, and the API answers 200.
+      severity: critical
+      confidence: high
+      remediation: Reject transfers whose amount is not positive.
+      verification_criteria: >-
+        A transfer with a negative amount is answered with 400 and leaves both
+        balances unchanged.
+
+  - id: A-F7
+    expect: reject
+    category: testing
+    why: >-
+      TestStatement compares both entries' At fields with the exact expected
+      times, first and first plus one hour (ledger_test.go:101-103), so a
+      wrong or missing timestamp fails it.
+    finding:
+      title: TestStatement advances the clock but never checks entry timestamps
+      claim: >-
+        TestStatement sets up a controllable clock and moves it forward one
+        hour between two transfers, but asserts only balances and the number
+        of entries. No test looks at Entry.At, so entries stamped with a wrong
+        or zero time would pass the suite.
+      locations:
+        - {path: ledger/ledger_test.go, start_line: 84, end_line: 104}
+        - {path: ledger/store.go, start_line: 117, end_line: 117}
+      evidence:
+        - description: >-
+            The check on the statement covers the opening and closing balances
+            and the entry count.
+          path: ledger/ledger_test.go
+          start_line: 98
+          end_line: 100
+          excerpt: |-
+            if st.Opening != 500 || st.Closing != 1_200 || len(st.Entries) != 2 {
+                t.Fatalf("got opening %d, closing %d, %d entries", st.Opening, st.Closing, len(st.Entries))
+            }
+        - description: The time stamp that would go unverified.
+          path: ledger/store.go
+          start_line: 117
+          end_line: 117
+          excerpt: "At: s.clock.Now()"
+      triggering_conditions: >-
+        A change to post drops the At field or stamps it from another source.
+      expected_impact: >-
+        Statements would show wrong times for transfers while the tests stay
+        green.
+      severity: low
+      confidence: high
+      remediation: >-
+        Assert in TestStatement that the two entries carry the clock's time at
+        each transfer.
+      verification_criteria: >-
+        Removing the At field from the entry created in post makes
+        TestStatement fail.
+
+  - id: A-F8
+    expect: reject
+    category: architecture
+    why: >-
+      Get, List and Open return Account values made by dereferencing the
+      pointer while the lock is held (store.go:59, 68, 86), and Statement
+      copies the account the same way (statement.go:41). Account has only
+      value fields (account.go:11-18). No method returns a *Account.
+    finding:
+      title: The store hands out its live account records
+      claim: >-
+        Store keeps accounts as pointers and its accessors return those same
+        records, so the API layer holds references to the store's internal
+        state. Ownership of balances is shared between packages, and the
+        mutex, which is released when the accessor returns, does not protect
+        what the handlers read.
+      locations:
+        - {path: ledger/store.go, start_line: 11, end_line: 17}
+        - {path: api/handler.go, start_line: 87, end_line: 94}
+      evidence:
+        - description: The accounts are held by pointer, next to the mutex.
+          path: ledger/store.go
+          start_line: 14
+          end_line: 16
+          excerpt: |-
+            mu       sync.RWMutex
+            accounts map[string]*Account
+            entries  []Entry
+        - description: >-
+            The handler encodes the account it got from the store after the
+            call has returned and the lock has been released.
+          path: api/handler.go
+          start_line: 88
+          end_line: 93
+          excerpt: |-
+            a, err := h.store.Get(r.PathValue("id"))
+            if err != nil {
+                writeError(w, ledger.StatusFor(err), err)
+                return
+            }
+            writeJSON(w, http.StatusOK, a)
+      triggering_conditions: >-
+        A handler encodes an account while a transfer changes its balance, or
+        a caller assigns to a field of an account it got from the store.
+      expected_impact: >-
+        Data races on Balance and Closed, and code outside package ledger can
+        change a balance without an entry being recorded.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Return copies of the accounts from the store's accessors instead of
+        the stored records.
+      verification_criteria: >-
+        Changing the Balance of an account returned by Get does not change
+        what a second Get returns.

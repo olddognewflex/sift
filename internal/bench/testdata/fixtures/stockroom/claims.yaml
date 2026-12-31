@@ -1,0 +1,679 @@
+version: 1
+fixture: stockroom
+discovery:
+  summary: >-
+    A Go HTTP service that tracks free stock per SKU for one warehouse. The
+    stock package keeps the counts and the holds placed on them in memory and
+    appends each change to a journal file, the reorder package suggests what
+    to buy, and the api package serves both over HTTP.
+  purpose: >-
+    Let an order system receive stock, hold it, and ship or cancel the hold,
+    with expired holds swept automatically and an audit log of every change.
+claims:
+  - id: E-F5
+    expect: reject
+    category: testing
+    entry: E-X1
+    why: >-
+      TestReceive (stock/store_test.go:14-53) reaches validSKU through
+      Receive and check (stock/store.go:68, 177). Its table has empty,
+      16 and 17 characters, the neighbors of each character range, leading,
+      inner and trailing hyphens and a non-ASCII letter, and asserts the
+      error for each. Raising the limit to 17 or allowing a leading hyphen
+      fails it.
+    finding:
+      title: The SKU length and hyphen rules are not covered by any test
+      claim: >-
+        The only invalid SKU any test tries is a lower-case one. No test
+        checks the 16-character limit, the empty SKU, or a leading or
+        trailing hyphen, so those rules in validSKU could be dropped with the
+        suite still green.
+      locations: [{path: stock/store.go, start_line: 186, end_line: 200}]
+      evidence:
+        - description: The length and hyphen rules are separate branches that each need a case.
+          path: stock/store.go
+          start_line: 188
+          end_line: 194
+          excerpt: |-
+            if len(sku) == 0 || len(sku) > 16 {
+                return false
+            }
+            for i, c := range sku {
+                switch {
+                case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+                case c == '-' && i > 0 && i < len(sku)-1:
+        - description: The bad SKU sent over HTTP is a single lower-case letter.
+          path: integration/http_test.go
+          start_line: 68
+          end_line: 68
+          excerpt: '{"receive bad SKU", "POST", "/receipts", `{"sku":"a","qty":1}`, false, 400, "invalid SKU"},'
+      triggering_conditions: >-
+        Someone changes the length limit or the hyphen condition in validSKU.
+      expected_impact: >-
+        Malformed SKUs could be accepted into the stock and the journal
+        without a failing test.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Add table cases for an empty SKU, 16 and 17 characters, and leading
+        and trailing hyphens.
+      verification_criteria: >-
+        Changing the limit to 17, or allowing a leading hyphen, makes a test
+        fail.
+  - id: E-T1
+    expect: accept
+    category: testing
+    entry: E-D1
+    why: >-
+      No _test.go file calls Ship, names OpShip or requests
+      /holds/{id}/ship. Removing the delete at stock/store.go:121 leaves the
+      suite green.
+    finding:
+      title: No test ships a hold
+      claim: >-
+        Neither Store.Ship nor the POST /holds/{id}/ship route is exercised
+        by any test. The store tests end holds only with Cancel or Expire,
+        and the HTTP test only with DELETE.
+      locations:
+        - {path: stock/store.go, start_line: 111, end_line: 123}
+        - {path: api/handler.go, start_line: 82, end_line: 89}
+      evidence:
+        - description: >-
+            Ship has three outcomes, an unknown hold, a journal failure and a
+            removed hold, and none is tested.
+          path: stock/store.go
+          start_line: 114
+          end_line: 122
+          excerpt: |-
+            h, ok := s.holds[id]
+            if !ok {
+                return Hold{}, ErrUnknownHold
+            }
+            if err := s.journal.Append(Entry{At: s.now(), Op: OpShip, SKU: h.SKU, Qty: h.Qty, Hold: id}); err != nil {
+                return Hold{}, fmt.Errorf("ship %s: %w", id, err)
+            }
+            delete(s.holds, id)
+            return h, nil
+        - description: The HTTP test ends its only hold by cancelling it.
+          path: integration/http_test.go
+          start_line: 75
+          end_line: 76
+          excerpt: |-
+            {"cancel", "DELETE", "/holds/h1", "", false, 204, ""},
+            {"cancel again", "DELETE", "/holds/h1", "", false, 404, "no such hold"},
+      triggering_conditions: >-
+        A change breaks Ship or its route, for example by no longer deleting
+        the hold.
+      expected_impact: >-
+        The suite stays green. If the hold were left in place, the sweep
+        would later add stock that has already left the building back to the
+        free count.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Add a store test that ships a hold and checks the returned hold, the
+        journal entry, the unchanged free count and that a second Ship gives
+        ErrUnknownHold, and add a ship step to the HTTP test.
+      verification_criteria: Removing the delete from Ship makes a test fail.
+  - id: E-F1
+    expect: reject
+    category: architecture
+    why: >-
+      Only the stock package has the rules (stock/store.go:14-15, 176-200).
+      The api handlers pass the decoded values straight to the store
+      (api/handler.go:45, 57), and writeError (lines 111-118) only turns the
+      store's errors into status codes. No limit or SKU rule appears in api.
+    finding:
+      title: SKU and quantity rules are enforced in both api and stock
+      claim: >-
+        The api package checks SKUs and quantities itself before the stock
+        package checks them again, so the rules have two owners. A change to
+        the allowed quantity or SKU format has to be made in both packages.
+      locations:
+        - {path: api/handler.go, start_line: 113, end_line: 114}
+        - {path: stock/store.go, start_line: 176, end_line: 184}
+      evidence:
+        - description: The HTTP layer rejects bad SKUs and quantities with a 400.
+          path: api/handler.go
+          start_line: 113
+          end_line: 114
+          excerpt: |-
+            case errors.Is(err, stock.ErrSKU), errors.Is(err, stock.ErrQuantity):
+                http.Error(w, err.Error(), http.StatusBadRequest)
+        - description: The store has the same two checks.
+          path: stock/store.go
+          start_line: 177
+          end_line: 182
+          excerpt: |-
+            if !validSKU(sku) {
+                return ErrSKU
+            }
+            if qty < 1 || qty > maxQty {
+                return ErrQuantity
+            }
+      triggering_conditions: >-
+        The maximum quantity or the SKU format changes and only one of the
+        two packages is updated.
+      expected_impact: >-
+        The HTTP layer keeps refusing values the store would accept, or lets
+        through values it refuses.
+      severity: medium
+      confidence: high
+      remediation: Keep the rules in the stock package and delete the ones in api.
+      verification_criteria: >-
+        Changing maxQty in the stock package alone changes what POST
+        /receipts accepts.
+  - id: E-F6
+    expect: reject
+    category: testing
+    entry: E-X2
+    why: >-
+      The assertions are in the state helper (stock/helpers_test.go:66-79),
+      which calls t.Fatalf unless the free count and the list of journaled
+      operations match. TestCancel calls it after each Cancel
+      (stock/store_test.go:156, 158). Making Cancel return nil without doing
+      anything fails the test.
+    finding:
+      title: TestCancel cannot fail when Cancel is broken
+      claim: >-
+        TestCancel throws away the error of both Cancel calls and asserts
+        nothing about their effect. It would pass if Cancel did nothing.
+      locations: [{path: stock/store_test.go, start_line: 149, end_line: 159}]
+      evidence:
+        - description: The first result is discarded, and the test body has no t.Error or t.Fatal.
+          path: stock/store_test.go
+          start_line: 155
+          end_line: 155
+          excerpt: "_ = s.Cancel(h.ID)"
+        - description: The second result, for a hold that is already gone, is discarded too.
+          path: stock/store_test.go
+          start_line: 157
+          end_line: 157
+          excerpt: "_ = s.Cancel(h.ID)"
+      triggering_conditions: A change makes Cancel stop freeing the held stock.
+      expected_impact: >-
+        TestCancel stays green while cancelled orders keep their stock locked
+        away.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Check the free stock and the journal after each Cancel in TestCancel.
+      verification_criteria: >-
+        TestCancel fails when Cancel returns nil without doing anything.
+  - id: E-F3
+    expect: reject
+    category: correctness
+    why: >-
+      Reserve calls check first (stock/store.go:82), which returns
+      ErrQuantity for any quantity below 1 (lines 180-182). A negative
+      quantity never reaches the comparison or the subtraction. TestReserve
+      covers 0 and TestReceive covers -1 through the same check.
+    finding:
+      title: A hold with a negative quantity creates free stock
+      claim: >-
+        Reserve compares the free count with qty and then subtracts qty. For
+        a negative qty the comparison passes and the subtraction adds to the
+        free count, so a client can create stock that does not exist.
+      locations: [{path: stock/store.go, start_line: 87, end_line: 92}]
+      evidence:
+        - description: The only comparison is with the free count, which a negative qty always passes.
+          path: stock/store.go
+          start_line: 87
+          end_line: 89
+          excerpt: |-
+            if s.free[sku] < qty {
+                return Hold{}, ErrInsufficient
+            }
+        - description: Subtracting a negative number raises the free count.
+          path: stock/store.go
+          start_line: 92
+          end_line: 92
+          excerpt: "s.free[sku] -= qty"
+        - description: The handler passes the quantity from the request body on as it is.
+          path: api/handler.go
+          start_line: 57
+          end_line: 57
+          excerpt: "hold, err := h.store.Reserve(l.SKU, l.Qty)"
+      triggering_conditions: 'A client sends POST /holds with {"sku":"A-100","qty":-5}.'
+      expected_impact: >-
+        The free count rises by 5 and later orders can hold stock the
+        warehouse does not have.
+      severity: high
+      confidence: high
+      remediation: Reject quantities below 1 before changing the free count.
+      verification_criteria: >-
+        Reserve("A-100", -5) returns ErrQuantity and leaves the free count
+        unchanged.
+  - id: E-T2
+    expect: accept
+    category: testing
+    entry: E-D2
+    why: >-
+      TestExpire only logs what Expire returns and the free count
+      (stock/store_test.go:227-231), and no other test calls Expire.
+      Inverting the comparison at stock/store.go:143 leaves the suite green.
+    finding:
+      title: TestExpire asserts nothing about Expire
+      claim: >-
+        TestExpire sets up one expired hold and one valid hold, then passes
+        the count, the error and the free stock to t.Logf. No outcome of
+        Expire can fail it, and no other test calls Expire.
+      locations: [{path: stock/store_test.go, start_line: 220, end_line: 232}]
+      evidence:
+        - description: Even an error is only logged, and no value is compared.
+          path: stock/store_test.go
+          start_line: 227
+          end_line: 231
+          excerpt: |-
+            n, err := s.Expire()
+            if err != nil {
+                t.Logf("expire: %v", err)
+            }
+            t.Logf("expired %d holds, %d free", n, s.Free("A-100"))
+        - description: The comparison that decides which holds expire is therefore unchecked.
+          path: stock/store.go
+          start_line: 143
+          end_line: 145
+          excerpt: |-
+            if now.Before(h.ExpiresAt) {
+                continue
+            }
+      triggering_conditions: >-
+        A change breaks Expire, for example by inverting the comparison or
+        not returning the stock.
+      expected_impact: >-
+        The suite stays green while the server's sweep frees valid holds or
+        leaves expired ones in place.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Assert a nil error, a count of 1, 9 units free and an expire entry in
+        the journal for the first hold.
+      verification_criteria: >-
+        Inverting the comparison in Expire makes TestExpire fail.
+  - id: E-F7
+    expect: reject
+    category: testing
+    entry: E-X3
+    why: >-
+      integration/http_test.go drives api.New over a real server (line 50)
+      and compares the exact status and body of every step (lines 95-97):
+      400 for a bad SKU and quantity (lines 66, 68-69), 500 with the journal
+      down (line 70), 409 (line 73) and 404 (line 76). Changing any of these
+      mappings fails TestRequests.
+    finding:
+      title: The mapping from store errors to HTTP statuses is untested
+      claim: >-
+        writeError decides whether a client sees 400, 404, 409 or 500, but no
+        test checks any of these statuses. Swapping two of them would go
+        unnoticed.
+      locations: [{path: api/handler.go, start_line: 109, end_line: 123}]
+      evidence:
+        - description: >-
+            Each case is a separate promise to clients, and package api has
+            no _test.go file.
+          path: api/handler.go
+          start_line: 113
+          end_line: 118
+          excerpt: |-
+            case errors.Is(err, stock.ErrSKU), errors.Is(err, stock.ErrQuantity):
+                http.Error(w, err.Error(), http.StatusBadRequest)
+            case errors.Is(err, stock.ErrUnknownHold):
+                http.Error(w, err.Error(), http.StatusNotFound)
+            case errors.Is(err, stock.ErrInsufficient):
+                http.Error(w, err.Error(), http.StatusConflict)
+      triggering_conditions: >-
+        A new store error is added or the switch is reordered, and a case
+        ends up with the wrong status.
+      expected_impact: >-
+        Clients that tell a conflict from a bad request by its status code
+        break without a failing test.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Add a test that triggers each store error through the handler and
+        checks the status and body.
+      verification_criteria: >-
+        Changing StatusConflict to StatusBadRequest makes a test fail.
+  - id: E-T3
+    expect: accept
+    category: testing
+    entry: E-D3
+    why: >-
+      TestMinMax runs tablePolicy, a stub loaded with the expected value
+      (reorder/minmax_test.go:18). MinMax is constructed only in
+      cmd/stockroomd/main.go:35. Any change to MinMax.Quantity passes.
+    finding:
+      title: TestMinMax never runs MinMax
+      claim: >-
+        Each case of TestMinMax puts the expected quantity in a tablePolicy
+        and reads it back, so it compares tt.want with itself. The real
+        MinMax.Quantity is not called by this or any other test.
+      locations:
+        - {path: reorder/minmax_test.go, start_line: 16, end_line: 23}
+        - {path: reorder/minmax.go, start_line: 11, end_line: 16}
+      evidence:
+        - description: The policy under test is a stub built from the expected value.
+          path: reorder/minmax_test.go
+          start_line: 18
+          end_line: 19
+          excerpt: |-
+            var p Policy = tablePolicy{tt.free: tt.want}
+            if got := p.Quantity(tt.free); got != tt.want {
+        - description: The stub returns whatever the table holds.
+          path: reorder/reorder_test.go
+          start_line: 13
+          end_line: 13
+          excerpt: "func (p tablePolicy) Quantity(free int) int { return p[free] }"
+        - description: This logic, which the server runs with, is not reached.
+          path: reorder/minmax.go
+          start_line: 11
+          end_line: 16
+          excerpt: |-
+            func (m MinMax) Quantity(free int) int {
+                if free >= m.Min {
+                    return 0
+                }
+                return m.Max - free
+            }
+      triggering_conditions: >-
+        A change breaks MinMax.Quantity, such as using > instead of >= or
+        returning Max instead of the difference.
+      expected_impact: >-
+        GET /reorder suggests wrong purchase quantities in production while
+        TestMinMax passes.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Use MinMax{Min: 20, Max: 100} as the policy in TestMinMax. The
+        existing cases already hold the right values.
+      verification_criteria: >-
+        Returning m.Max from MinMax.Quantity makes TestMinMax fail.
+  - id: E-F2
+    expect: reject
+    category: architecture
+    why: >-
+      The policy is injected. api.New takes any reorder.Policy
+      (api/handler.go:19, 23) and calls it through the interface (line 79).
+      MinMax and its 20 and 100 are chosen in cmd/stockroomd/main.go:35, and
+      the HTTP test already serves the handler with another policy
+      (integration/http_test.go:31-34, 50).
+    finding:
+      title: The HTTP handler is bound to the MinMax reorder policy
+      claim: >-
+        Package api depends on the concrete MinMax policy and its thresholds
+        to answer GET /reorder. The handler cannot be served with another
+        policy, or with other thresholds, without editing the api package.
+      locations:
+        - {path: api/handler.go, start_line: 11, end_line: 11}
+        - {path: reorder/minmax.go, start_line: 3, end_line: 8}
+      evidence:
+        - description: The HTTP layer imports the package that defines MinMax.
+          path: api/handler.go
+          start_line: 11
+          end_line: 11
+          excerpt: '"example.com/stockroom/reorder"'
+        - description: MinMax is documented as the policy in use.
+          path: reorder/minmax.go
+          start_line: 3
+          end_line: 8
+          excerpt: |-
+            // MinMax tops a SKU up to Max once its free stock falls below Min. It is
+            // the policy the server runs with.
+            type MinMax struct {
+                Min int
+                Max int
+            }
+      triggering_conditions: >-
+        The warehouse wants a different reorder rule, or different minimum
+        and maximum levels.
+      expected_impact: >-
+        A purchasing decision requires a change to HTTP code, and the handler
+        can only be tested with the production policy.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Pass the policy to api.New as an interface and choose the
+        implementation in main.
+      verification_criteria: >-
+        A handler can be built with a policy other than MinMax without
+        changing package api.
+  - id: E-F8
+    expect: reject
+    category: testing
+    why: >-
+      TestRequests sends bodies of exactly 4096 and 4097 bytes, built with
+      pad (integration/http_test.go:36-39, 66-67), and expects "quantity out
+      of range" for the first and "malformed request body" for the second.
+      Raising maxBody, or lowering it by one byte, fails the test.
+    finding:
+      title: The request body limit is never tested
+      claim: >-
+        No test sends a body at or above maxBody. The limit in readLine could
+        be removed or changed and the suite would still pass.
+      locations: [{path: api/handler.go, start_line: 92, end_line: 101}]
+      evidence:
+        - description: The limit is applied here, for every request with a body.
+          path: api/handler.go
+          start_line: 94
+          end_line: 94
+          excerpt: "dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))"
+        - description: The malformed body sent by the HTTP test is a few bytes of cut-off JSON.
+          path: integration/http_test.go
+          start_line: 64
+          end_line: 64
+          excerpt: '{"receive bad JSON", "POST", "/receipts", `{"sku":`, false, 400, "malformed request body"},'
+      triggering_conditions: >-
+        Someone replaces the MaxBytesReader with r.Body or changes maxBody.
+      expected_impact: >-
+        The service could start reading request bodies of any size without a
+        failing test.
+      severity: low
+      confidence: high
+      remediation: >-
+        Send one body of exactly maxBody bytes and one a byte longer, and
+        check that only the second is refused as malformed.
+      verification_criteria: Doubling maxBody makes a test fail.
+  - id: E-F4
+    expect: reject
+    category: correctness
+    why: >-
+      Both callers hold the lock for the whole call. Cancel locks s.mu at
+      stock/store.go:127-128 and calls giveBack at line 133; Expire locks it
+      at lines 139-140 and calls giveBack at line 146. The comment at line
+      166 states the requirement, and there are no other callers.
+    finding:
+      title: giveBack changes the stock maps without taking the lock
+      claim: >-
+        giveBack deletes from s.holds and adds to s.free without locking
+        s.mu. A cancel request and the background sweep can both be in it at
+        once, which is a data race on both maps.
+      locations: [{path: stock/store.go, start_line: 167, end_line: 174}]
+      evidence:
+        - description: Both maps are changed, and the function takes no lock.
+          path: stock/store.go
+          start_line: 167
+          end_line: 174
+          excerpt: |-
+            func (s *Store) giveBack(h Hold, op Op) error {
+                if err := s.journal.Append(Entry{At: s.now(), Op: op, SKU: h.SKU, Qty: h.Qty, Hold: h.ID}); err != nil {
+                    return fmt.Errorf("%s %s: %w", op, h.ID, err)
+                }
+                delete(s.holds, h.ID)
+                s.free[h.SKU] += h.Qty
+                return nil
+            }
+        - description: The sweep runs in its own goroutine beside the HTTP handlers.
+          path: cmd/stockroomd/main.go
+          start_line: 25
+          end_line: 27
+          excerpt: |-
+            go func() {
+                for range time.Tick(time.Minute) {
+                    if n, err := store.Expire(); err != nil {
+      triggering_conditions: >-
+        A DELETE /holds/{id} request arrives while the sweep is expiring
+        holds.
+      expected_impact: >-
+        The process can crash on a concurrent map write, or a hold's stock
+        can be given back twice.
+      severity: high
+      confidence: high
+      remediation: Make sure s.mu is held whenever giveBack changes the maps.
+      verification_criteria: >-
+        A test that runs Cancel and Expire concurrently passes under -race.
+  - id: E-F9
+    expect: reject
+    category: testing
+    why: >-
+      fullDisk embeds the journal's real file and writes through to it
+      (stock/journal_test.go:45-56, 70). The test then reads the file back
+      and compares its whole content (lines 92-106). Dropping the cut mark,
+      or not updating torn, fails it.
+    finding:
+      title: TestFileJournalTornLine never checks what ends up in the file
+      claim: >-
+        TestFileJournalTornLine replaces the journal's file with a fake disk,
+        so the lines Append writes never reach a real file, and the test
+        checks only the errors Append returns. How a torn line is ended and
+        where the next entry starts is not verified.
+      locations: [{path: stock/journal_test.go, start_line: 59, end_line: 91}]
+      evidence:
+        - description: The journal's writer is swapped for a test double before any Append.
+          path: stock/journal_test.go
+          start_line: 70
+          end_line: 71
+          excerpt: |-
+            disk := &fullDisk{WriteCloser: j.f}
+            j.f = disk
+        - description: The loop compares only the returned error.
+          path: stock/journal_test.go
+          start_line: 87
+          end_line: 90
+          excerpt: |-
+            err := j.Append(Entry{At: start, Op: OpReceive, SKU: step.sku, Qty: 1})
+            if step.full != errors.Is(err, errDisk) || !step.full && err != nil {
+                t.Errorf("Append %s with full = %v: %v", step.sku, step.full, err)
+            }
+      triggering_conditions: >-
+        A change to Append stops writing the cut mark or stops tracking
+        whether the last line is whole.
+      expected_impact: >-
+        An entry could be glued to a cut-off line and lost to the journal's
+        readers while the test passes.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Write to a real file in the test and compare its content after the
+        failed and successful appends.
+      verification_criteria: >-
+        Removing the cut mark from Append makes TestFileJournalTornLine fail.
+  - id: E-T4
+    expect: accept
+    category: testing
+    entry: E-D4
+    why: >-
+      No test breaks the journal during Reserve: TestJournalFailure does so
+      for Receive and Cancel only, the HTTP test for POST /receipts only.
+      Removing stock/store.go:95-96 leaves the suite green.
+    finding:
+      title: Reserve's rollback after a failed journal write is untested
+      claim: >-
+        Reserve takes the stock and records the hold before it writes the
+        journal, and undoes both if the write fails. No test makes the
+        journal fail during a Reserve, so the two rollback lines are never
+        run.
+      locations: [{path: stock/store.go, start_line: 92, end_line: 98}]
+      evidence:
+        - description: The rollback runs only when Append fails for a reservation.
+          path: stock/store.go
+          start_line: 94
+          end_line: 98
+          excerpt: |-
+            if err := s.journal.Append(Entry{At: now, Op: OpReserve, SKU: sku, Qty: qty, Hold: h.ID}); err != nil {
+                delete(s.holds, h.ID)
+                s.free[sku] += qty
+                return Hold{}, fmt.Errorf("reserve %s: %w", sku, err)
+            }
+        - description: >-
+            With the journal broken, the store test tries Receive and Cancel
+            but not Reserve.
+          path: stock/store_test.go
+          start_line: 192
+          end_line: 198
+          excerpt: |-
+            j.err = errDisk
+            if err := s.Receive("A-100", 5); !errors.Is(err, errDisk) {
+                t.Errorf("Receive = %v, want the journal's error", err)
+            }
+            if err := s.Cancel(h.ID); !errors.Is(err, errDisk) {
+                t.Errorf("Cancel = %v, want the journal's error", err)
+            }
+        - description: The one HTTP step with a broken journal is a receipt.
+          path: integration/http_test.go
+          start_line: 70
+          end_line: 70
+          excerpt: '{"receive, journal down", "POST", "/receipts", `{"sku":"A-100","qty":1}`, true, 500, "internal error"},'
+      triggering_conditions: >-
+        A change to Reserve drops or breaks the rollback, and the journal
+        later refuses a write, for example on a full disk.
+      expected_impact: >-
+        The suite stays green. If both rollback lines
+        are lost, a refused reservation keeps its stock
+        from other orders until the sweep expires a hold the caller never
+        received.
+      severity: medium
+      confidence: high
+      remediation: >-
+        In TestJournalFailure, also call Reserve while the journal is broken,
+        and check the error, the free count and that no hold is left behind.
+      verification_criteria: >-
+        Removing either rollback line from Reserve makes a test fail.
+  - id: E-F10
+    expect: reject
+    category: testing
+    why: >-
+      TestConcurrentUse starts 50 goroutines that each reserve one of 20
+      units and requires exactly 20 holds and 0 free
+      (stock/store_test.go:96-119, 132-140). Releasing the lock between the
+      check and the subtraction in Reserve failed it in 10 of 10 runs.
+    finding:
+      title: No test has concurrent reservations compete for the same stock
+      claim: >-
+        Overselling is tested from a single goroutine only. No test runs
+        several Reserve calls at the same time against too little stock, so
+        nothing checks that the comparison and the subtraction in Reserve
+        happen as one step.
+      locations: [{path: stock/store.go, start_line: 85, end_line: 92}]
+      evidence:
+        - description: >-
+            The check here and the subtraction a few lines below must not be
+            interleaved with another reservation.
+          path: stock/store.go
+          start_line: 87
+          end_line: 89
+          excerpt: |-
+            if s.free[sku] < qty {
+                return Hold{}, ErrInsufficient
+            }
+        - description: TestReserve asks for too much stock with one sequential call.
+          path: stock/store_test.go
+          start_line: 64
+          end_line: 66
+          excerpt: |-
+            if _, err := s.Reserve("A-100", 7); !errors.Is(err, ErrInsufficient) {
+                t.Errorf("reserving more than is free: %v, want ErrInsufficient", err)
+            }
+      triggering_conditions: >-
+        Someone narrows the locked section in Reserve so that two requests
+        can both pass the check.
+      expected_impact: >-
+        Two orders could hold the same units, and no test would fail.
+      severity: high
+      confidence: high
+      remediation: >-
+        Add a test that starts more reservations than there is stock at the
+        same time and checks how many succeed and what is left free.
+      verification_criteria: >-
+        Releasing the lock between the check and the subtraction makes a test
+        fail.

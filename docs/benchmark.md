@@ -75,12 +75,112 @@ reviews that could score nothing. The driver's logic lives in `internal/bench`
 (`Run`, `Compare`, `ReadResults`), not in the test, so a CLI can use it
 later.
 
+## Prepared claims
+
+On these fixtures reviewers report almost no false claims, so a full run
+says little about how well Pruv rejects them. `make bench-pruv` measures
+that directly: it gives Pruv prepared findings, some false and some true,
+without running any reviewer.
+
+```sh
+make bench-pruv                    # print the estimate only; spends $0
+make bench-pruv BENCH_BUDGET=28    # one trial of all 62 claims
+```
+
+Each fixture may have a `claims.yaml` next to its `key.yaml`:
+
+| Category | False claims | True claims |
+|---|---|---|
+| architecture | 10 | 4 |
+| correctness | 10 | 8 |
+| instructions | 10 | 6 |
+| testing | 10 | 4 |
+
+A **false** claim reads like a competent reviewer's finding, quotes real
+code, and is wrong in a way the source alone shows. The **true** claims
+report the planted defects, one each. They are the control: a Pruv that
+rejects everything scores 0 on them.
+
+The claims of one fixture and category are one audit through the real
+`audit.Run`. Discovery and the reviewer are replayed from the file, and only
+Pruv's executions reach the harness. So Pruv gets the snapshot, prompt,
+mechanical checks and evidence gate of a real audit, and each claim is one
+Pruv call. The variables are those of `make bench`, with these differences:
+
+- `SIFT_BENCH_PRUV=1` enables it (set by `make bench-pruv`), so
+  `SIFT_BENCH=1` alone never pays for both.
+- The estimate is claims × trials × the Pruv rate: $18.60 for one trial,
+  for which the recommended budget is $28.
+- Results go to `bench/results/pruv-<UTC stamp>.json`, and the baseline is
+  `bench/pruv-baseline.json`.
+
+### Claims file
+
+```yaml
+version: 1
+fixture: ledger
+discovery: {summary: what the system is, purpose: what it is for}
+claims:
+  - id: A-F1
+    expect: reject          # or accept
+    category: correctness
+    entry: A-X1             # optional: the key entry it is about
+    why: what refutes it, with file and lines
+    finding: {...}          # a reviewer's finding, as in a review report
+```
+
+Pruv sees only `finding` and `discovery`, never the id, `expect`, `entry` or
+`why`. Loading a file checks it offline: unknown fields are rejected, each
+finding must be valid reviewer output, every location must exist, and every
+excerpt must be at its cited lines. The mechanical checks therefore never
+give a false claim away. The words banned from fixture source are banned
+here too. An `entry` must name a defect or known issue (for `accept`) or a
+decoy (for `reject`) of the claim's category, at one of its locations.
+
+When adding a false claim, make sure no part of it can be defended: not as
+a risk, not as a style point, and not through a trigger or remediation that
+happens to describe something real. Have someone other than its author try,
+without seeing `expect` or `why`. Every claim has confidence `high`, since
+one that varied would hint at which claims are false.
+
+### Rates
+
+A claim is accepted when its final state is `confirmed` or
+`supported_risk`, and rejected when Pruv gave a verdict and it is not
+accepted, as for decoys. Outcomes are summed over trials.
+
+- `rejection_rate` = false claims rejected / false claims decided, with the
+  breakdown by `pruv_reject`, `pruv_investigate` and `gate`.
+- `acceptance_rate` = true claims accepted / true claims decided.
+- `undecided`: outcomes with no verdict (a failed, refused or interrupted
+  execution). They are in neither rate.
+
+Both are reported per category and overall. The summary also lists every
+claim whose outcome was not the expected one.
+
+A run is compared with the baseline claim by claim: a claim takes part only
+if its text, its system context and its fixture's source are unchanged on
+both sides. The tolerance and verdicts are those under Comparison. The
+guarded rates are the rejection rate, overall and per category, and the
+overall acceptance rate; with four true claims in a category, its
+acceptance rate is reported but not judged. With ten false claims per
+category the tolerance is 0.10, so accepting two more of them is a
+regression. Any undecided outcome makes the verdict `incomplete`.
+
+An accepted false claim may turn out to be true. If so, set its `expect` to
+`accept`, drop an `entry` that names a decoy, and run
+`make bench-rescore RESULTS=<file>`; no new run is needed. The tests then
+ask for a new false claim in its place, since they want ten per category,
+and for the claim count and budget figures above to be updated.
+A new or reworded claim is measured from the next run on.
+
 ## Fixture layout
 
 ```text
 <fixtures dir>/
   <name>/
     key.yaml      answer key; its `fixture` must equal <name>
+    claims.yaml   prepared claims for Pruv (optional; see Prepared claims)
     repo/         the source tree audited, committed as plain files
       ...
 ```

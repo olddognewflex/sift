@@ -66,6 +66,16 @@ wrong findings, cheap enough to run before such changes merge.
    reviewed in the change that adds it. Matching it is neutral, neither a
    true nor a false positive.
 
+9. **Pruv is also measured on prepared claims** (added for SIFT-46). The
+   reviewers report almost no false claims on the fixtures, so full runs
+   cannot show whether Pruv rejects them. `make bench-pruv` replays prepared
+   findings, true and false, through `audit.Run` in place of the reviewers'
+   and scores what Pruv accepts and rejects. Adding decoys that reviewers do
+   report was the alternative; it depends on reviewers making the mistakes
+   we need and pays for them on every run. The claims live beside the
+   answer key, so existing keys, digests and the baseline do not change, and
+   their results have their own baseline, `bench/pruv-baseline.json`.
+
 ## Consequences
 
 - **Single-trial noise.** Agent output varies between runs, so one trial

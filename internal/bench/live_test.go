@@ -6,13 +6,16 @@ package bench
 //
 //	make bench                        # estimate only
 //	make bench BENCH_BUDGET=20        # run within $20
+//	make bench-pruv                   # only Pruv, on prepared claims
 //	make bench-rescore RESULTS=<file> # rescore a results file offline
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -42,14 +45,16 @@ func envOr(name, def string) string {
 
 func baselinePath(root string) string { return filepath.Join(root, "bench", "baseline.json") }
 
+func pruvBaselinePath(root string) string { return filepath.Join(root, "bench", "pruv-baseline.json") }
+
 // outPath resolves SIFT_BENCH_OUT against the repository root. It may not
-// be the baseline, which only SIFT_BENCH_UPDATE_BASELINE writes.
+// be a baseline, which only SIFT_BENCH_UPDATE_BASELINE writes.
 func outPath(root, out string) (string, error) {
 	if !filepath.IsAbs(out) {
 		out = filepath.Join(root, out)
 	}
-	if samePath(out, baselinePath(root)) {
-		return "", fmt.Errorf("SIFT_BENCH_OUT %s is the baseline; use SIFT_BENCH_UPDATE_BASELINE=1 to update it", out)
+	if samePath(out, baselinePath(root)) || samePath(out, pruvBaselinePath(root)) {
+		return "", fmt.Errorf("SIFT_BENCH_OUT %s is a baseline; use SIFT_BENCH_UPDATE_BASELINE=1 to update it", out)
 	}
 	return filepath.Clean(out), nil
 }
@@ -86,10 +91,21 @@ func fixtureRepo(t *testing.T) func(map[string]string) (string, error) {
 	}
 }
 
-func TestBenchLive(t *testing.T) {
-	if os.Getenv("SIFT_BENCH") != "1" {
-		t.Skip("set SIFT_BENCH=1 to run the live benchmark (costs money; see docs/benchmark.md)")
-	}
+// live is the setup of a live benchmark, from the SIFT_BENCH_* variables.
+type live struct {
+	ctx    context.Context
+	root   string
+	sift   SiftInfo
+	out    string
+	filter []string
+	update bool
+	opts   Options // without Fixtures
+}
+
+// liveSetup reads the settings and refuses a baseline update that could
+// not be written, before any spend. prefix starts the results file's name.
+func liveSetup(t *testing.T, prefix string) live {
+	t.Helper()
 	budget, err := strconv.ParseFloat(envOr("SIFT_BENCH_BUDGET_USD", "0"), 64)
 	if err == nil {
 		err = CheckBudget(budget)
@@ -101,42 +117,36 @@ func TestBenchLive(t *testing.T) {
 	if err != nil || trials < 1 || trials > MaxTrials {
 		t.Fatalf("SIFT_BENCH_TRIALS: want an integer from 1 to %d, got %q", MaxTrials, os.Getenv("SIFT_BENCH_TRIALS"))
 	}
-	var filter []string
+	l := live{update: os.Getenv("SIFT_BENCH_UPDATE_BASELINE") == "1"}
 	for f := range strings.SplitSeq(os.Getenv("SIFT_BENCH_FIXTURES"), ",") {
 		if f = strings.TrimSpace(f); f != "" {
-			filter = append(filter, f)
+			l.filter = append(l.filter, f)
 		}
 	}
-	update := os.Getenv("SIFT_BENCH_UPDATE_BASELINE") == "1"
 
 	// Ctrl-C, SIGTERM, or the test deadline cancels the audit in flight
 	// (its harness processes are killed) and still writes the results.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	t.Cleanup(stop)
 	context.AfterFunc(ctx, stop) // after the first signal, a second one quits at once
 	if dl, ok := t.Deadline(); ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, dl.Add(-min(10*time.Minute, time.Until(dl)/10)))
-		defer cancel()
+		t.Cleanup(cancel)
 	}
+	l.ctx = ctx
 
-	root, sift, err := SiftTree(ctx, ".")
-	if err != nil {
+	if l.root, l.sift, err = SiftTree(ctx, "."); err != nil {
 		t.Fatal(err)
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	out, err := outPath(root, envOr("SIFT_BENCH_OUT", filepath.Join("bench", "results", stamp+".json")))
-	if err != nil {
+	if l.out, err = outPath(l.root, envOr("SIFT_BENCH_OUT", filepath.Join("bench", "results", prefix+stamp+".json"))); err != nil {
 		t.Fatal(err)
 	}
-	if update {
-		if err := baselineUpdateErr(filter, sift.Dirty, 0); err != nil {
+	if l.update {
+		if err := baselineUpdateErr(l.filter, l.sift.Dirty, 0); err != nil {
 			t.Fatal(err)
 		}
-	}
-	fixtures, err := LoadFixtures("testdata/fixtures", filter)
-	if err != nil {
-		t.Fatal(err)
 	}
 	cfg := config.Default()
 	// Every registered reviewer, opt-in ones included, is benchmarked.
@@ -147,43 +157,103 @@ func TestBenchLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d fixture(s) × %d trial(s), harness %s, model %s", len(fixtures), trials, cfg.Harness.Name, cfg.Harness.Model)
-	res, err := Run(ctx, Options{
-		Fixtures: fixtures, Config: cfg, Harness: h, Budget: budget, BudgetKey: "SIFT_BENCH_BUDGET_USD", Trials: trials,
+	l.opts = Options{
+		Config: cfg, Harness: h, Budget: budget, BudgetKey: "SIFT_BENCH_BUDGET_USD", Trials: trials,
 		// Agents see their working directory, so it must not name the benchmark.
 		RunsDir: envOr("SIFT_BENCH_RUNS_DIR", filepath.Join(os.TempDir(), "sift-runs-"+stamp)),
 		Log:     testWriter{t},
 		Repo:    fixtureRepo(t),
-	})
+	}
+	return l
+}
+
+func (l live) skipEstimateOnly(t *testing.T, high float64) {
+	t.Skipf("estimate only; nothing spent; rerun with BENCH_BUDGET=<≥ %.2f>; a run that must complete, such as a baseline, needs BENCH_BUDGET=%.0f (docs/benchmark.md, Budget)", high, RecommendedBudget(high, l.opts.Config))
+}
+
+// finish fails the test on a run error or an interruption, and otherwise
+// updates the baseline with write if asked to.
+func (l live) finish(t *testing.T, err error, incomplete int, path string, write func(path string) error) {
+	t.Helper()
+	t.Logf("results written to %s", l.out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.ctx.Err() != nil {
+		t.Fatalf("interrupted (%v); the results cover the runs that finished", context.Cause(l.ctx))
+	}
+	if l.update {
+		if err := baselineUpdateErr(l.filter, l.sift.Dirty, incomplete); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(path); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("baseline updated: %s", path)
+	}
+}
+
+func TestBenchLive(t *testing.T) {
+	if os.Getenv("SIFT_BENCH") != "1" {
+		t.Skip("set SIFT_BENCH=1 to run the live benchmark (costs money; see docs/benchmark.md)")
+	}
+	l := liveSetup(t, "")
+	fixtures, err := LoadFixtures(fixturesDir, l.filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.opts.Fixtures = fixtures
+	cfg := l.opts.Config
+	t.Logf("%d fixture(s) × %d trial(s), harness %s, model %s", len(fixtures), l.opts.Trials, cfg.Harness.Name, cfg.Harness.Model)
+	res, err := Run(l.ctx, l.opts)
 	if errors.Is(err, ErrNoBudget) {
-		high := res.Cost.Estimate.HighUSD
-		t.Skipf("estimate only; nothing spent; rerun with BENCH_BUDGET=<≥ %.2f>; a run that must complete, such as a baseline, needs BENCH_BUDGET=%.0f (docs/benchmark.md, Budget)", high, RecommendedBudget(high, cfg))
+		l.skipEstimateOnly(t, res.Cost.Estimate.HighUSD)
 	}
 	if err != nil && (res == nil || len(res.Fixtures) == 0 || len(res.Fixtures[0].Runs) == 0) {
 		t.Fatal(err) // refused before any audit ran
 	}
-	res.Sift = sift
-	compareWithBaseline(t, root, "", res, fixtures)
-	if werr := WriteResults(out, res); werr != nil {
+	res.Sift = l.sift
+	compareWithBaseline(t, l.root, "", res, fixtures)
+	if werr := WriteResults(l.out, res); werr != nil {
 		t.Fatal(werr)
 	}
 	summarize(t, res)
-	t.Logf("results written to %s", out)
+	l.finish(t, err, res.Incomplete(), baselinePath(l.root), func(p string) error { return WriteResults(p, res) })
+}
+
+// TestBenchPruv gives the prepared claims to Pruv alone (docs/benchmark.md,
+// Prepared claims). It has its own gate, so that SIFT_BENCH=1 never pays
+// for both benchmarks.
+func TestBenchPruv(t *testing.T) {
+	if os.Getenv("SIFT_BENCH_PRUV") != "1" {
+		t.Skip("set SIFT_BENCH_PRUV=1 to run the prepared claims through Pruv (costs money; see docs/benchmark.md)")
+	}
+	l := liveSetup(t, "pruv-")
+	sets, err := LoadClaims(fixturesDir, l.filter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ctx.Err() != nil {
-		t.Fatalf("interrupted (%v); the results cover the runs that finished", context.Cause(ctx))
+	// Compare with every claim, so that a filtered run does not report the
+	// others as removed. Load them before spending: an invalid file must not
+	// cost the results of a paid run.
+	all, err := LoadClaims(fixturesDir, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if update {
-		if err := baselineUpdateErr(filter, sift.Dirty, res.Incomplete()); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteResults(baselinePath(root), res); err != nil {
-			t.Fatal(err)
-		}
-		t.Log("baseline updated: bench/baseline.json")
+	res, err := RunPruv(l.ctx, l.opts, sets)
+	if errors.Is(err, ErrNoBudget) {
+		l.skipEstimateOnly(t, res.Cost.Estimate.HighUSD)
 	}
+	if err != nil {
+		t.Fatal(err) // refused before any execution
+	}
+	res.Sift = l.sift
+	comparePruvWithBaseline(t, l.root, "", res, all)
+	if err := WriteResults(l.out, res); err != nil {
+		t.Fatal(err)
+	}
+	summarize(t, res)
+	l.finish(t, nil, res.Undecided(), pruvBaselinePath(l.root), func(p string) error { return WriteResults(p, res) })
 }
 
 // TestBenchRescore rescores a results file with the current keys and
@@ -201,11 +271,20 @@ func TestBenchRescore(t *testing.T) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct{ Kind string }
+	if json.Unmarshal(data, &file) == nil && file.Kind == PruvKind {
+		rescorePruv(t, root, path)
+		return
+	}
 	res, err := ReadResults(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtures, err := LoadFixtures("testdata/fixtures", nil)
+	fixtures, err := LoadFixtures(fixturesDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +300,46 @@ func TestBenchRescore(t *testing.T) {
 		t.Fatal(err)
 	}
 	summarize(t, res)
+}
+
+func rescorePruv(t *testing.T, root, path string) {
+	res, err := ReadPruvResults(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sets, err := LoadClaims(fixturesDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range res.Rescore(sets) {
+		t.Log("note: " + n)
+	}
+	comparePruvWithBaseline(t, root, path, res, sets)
+	if err := WriteResults(path, res); err != nil {
+		t.Fatal(err)
+	}
+	summarize(t, res)
+}
+
+// comparePruvWithBaseline is compareWithBaseline for the prepared claims
+// and bench/pruv-baseline.json.
+func comparePruvWithBaseline(t *testing.T, root, self string, res *PruvResults, sets []ClaimSet) {
+	t.Helper()
+	path := pruvBaselinePath(root)
+	if self != "" && samePath(self, path) {
+		return
+	}
+	base, err := ReadPruvResults(path)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Log("no bench/pruv-baseline.json; nothing to compare with")
+		return
+	}
+	if err == nil {
+		res.Comparison, err = ComparePruv(base, res, sets)
+	}
+	if err != nil {
+		t.Logf("note: no comparison with the baseline: %v", err)
+	}
 }
 
 // compareWithBaseline sets res.Comparison from bench/baseline.json, when
@@ -245,7 +364,7 @@ func compareWithBaseline(t *testing.T, root, self string, res *Results, fixtures
 	}
 }
 
-func summarize(t *testing.T, res *Results) {
+func summarize(t *testing.T, res interface{ Summary(io.Writer) }) {
 	var b bytes.Buffer
 	res.Summary(&b)
 	t.Log("\n" + b.String())
@@ -261,11 +380,11 @@ func (w testWriter) Write(p []byte) (int, error) {
 
 func TestOutPathRefusesBaseline(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFiles(t, root, map[string]string{"bench/baseline.json": "{}"})
+	testutil.WriteFiles(t, root, map[string]string{"bench/baseline.json": "{}", "bench/pruv-baseline.json": "{}"})
 	if err := os.Symlink(filepath.Join(root, "bench"), filepath.Join(root, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{"bench/baseline.json", "bench/results/../baseline.json", filepath.Join(root, "alias", "baseline.json")} {
+	for _, out := range []string{"bench/baseline.json", "bench/pruv-baseline.json", "bench/results/../baseline.json", filepath.Join(root, "alias", "baseline.json")} {
 		if _, err := outPath(root, out); err == nil {
 			t.Errorf("outPath(%q) accepted the baseline", out)
 		}

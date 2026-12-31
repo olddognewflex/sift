@@ -110,9 +110,8 @@ func Compare(baseline, current *Results, fixtures []Fixture) (*Comparison, error
 	if cn > 0 || bn > 0 {
 		c.Notes = append(c.Notes, fmt.Sprintf("current: %d of %d runs incomplete; baseline: %d of %d", cn, ct, bn, bt))
 	}
-	if bh, ch := baseline.Harness, current.Harness; bh.Name != ch.Name || bh.Version != ch.Version || bh.Model != ch.Model {
-		c.Notes = append(c.Notes, fmt.Sprintf("not like-for-like: baseline ran %s %s (model %s), this run %s %s (model %s)",
-			bh.Name, orDash(bh.Version), orDash(bh.Model), ch.Name, orDash(ch.Version), orDash(ch.Model)))
+	if n := harnessNote(baseline.Harness, current.Harness); n != "" {
+		c.Notes = append(c.Notes, n)
 	}
 	bs, err := Score(bin)
 	if err != nil {
@@ -147,11 +146,26 @@ func Compare(baseline, current *Results, fixtures []Fixture) (*Comparison, error
 		judge("pruv.precision", precisionFrac(b.Final.Overall), precisionFrac(cur.Final.Overall)),
 		judge("pruv.recall", recallFrac(b.Final.Overall), recallFrac(cur.Final.Overall)),
 		judge("pruv.decoy_rejection_rate", decoyFrac(b.Pruv), decoyFrac(cur.Pruv)))
-	c.Verdict = VerdictNoRegression
 	if cn > 0 || bn > 0 {
 		c.Verdict = VerdictIncomplete
 		return c, nil
 	}
+	c.setVerdict()
+	return c, nil
+}
+
+// harnessNote warns when two results ran on different harnesses or models.
+func harnessNote(b, c HarnessInfo) string {
+	if b == c {
+		return ""
+	}
+	return fmt.Sprintf("not like-for-like: baseline ran %s %s (model %s), this run %s %s (model %s)",
+		b.Name, orDash(b.Version), orDash(b.Model), c.Name, orDash(c.Version), orDash(c.Model))
+}
+
+// setVerdict derives the overall verdict of a complete comparison.
+func (c *Comparison) setVerdict() {
+	c.Verdict = VerdictNoRegression
 	for _, d := range c.Metrics {
 		switch {
 		case d.Verdict == VerdictRegressed:
@@ -160,7 +174,6 @@ func Compare(baseline, current *Results, fixtures []Fixture) (*Comparison, error
 			c.Verdict = VerdictImproved
 		}
 	}
-	return c, nil
 }
 
 // incomplete counts the incomplete runs and all runs.

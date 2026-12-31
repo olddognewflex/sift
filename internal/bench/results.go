@@ -195,8 +195,9 @@ func (r *Results) Incomplete() int {
 	return n
 }
 
-// WriteResults writes r as indented JSON, atomically.
-func WriteResults(path string, r *Results) error {
+// WriteResults writes r, a *Results or *PruvResults, as indented JSON,
+// atomically.
+func WriteResults(path string, r any) error {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
@@ -210,22 +211,13 @@ func WriteResults(path string, r *Results) error {
 // derived and recomputed by Rescore, so they are decoded leniently: unknown
 // fields are ignored, and a part that no longer fits is dropped.
 func ReadResults(path string) (*Results, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
 	var f struct {
 		Results
 		Scores     json.RawMessage `json:"scores"`
 		Comparison json.RawMessage `json:"comparison"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("results %s: %w", path, err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("results %s: trailing data after the results object", path)
+	if err := readStrict(path, &f); err != nil {
+		return nil, err
 	}
 	r := f.Results
 	if r.BenchVersion != ResultsVersion {
@@ -234,12 +226,34 @@ func ReadResults(path string) (*Results, error) {
 	if json.Unmarshal(f.Scores, &r.Scores) != nil {
 		r.Scores = Scores{}
 	}
-	if len(f.Comparison) > 0 && string(f.Comparison) != "null" {
-		if r.Comparison = new(Comparison); json.Unmarshal(f.Comparison, r.Comparison) != nil {
-			r.Comparison = nil
-		}
-	}
+	r.Comparison = lenientComparison(f.Comparison)
 	return &r, nil
+}
+
+// readStrict decodes the one JSON value in a results file, rejecting
+// unknown fields.
+func readStrict(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("results %s: %w", path, err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("results %s: trailing data after the results object", path)
+	}
+	return nil
+}
+
+func lenientComparison(raw json.RawMessage) *Comparison {
+	c := new(Comparison)
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, c) != nil {
+		return nil
+	}
+	return c
 }
 
 // samePath reports whether a and b name the same file. Two existing files
@@ -286,13 +300,16 @@ func SiftTree(ctx context.Context, dir string) (string, SiftInfo, error) {
 	return st.Root, info, nil
 }
 
+func (c CostInfo) summary(w io.Writer) {
+	fmt.Fprintf(w, "cost: estimate %s, budget $%.2f; reported $%.2f, charged $%.2f over %d executions (%d charged at cap, %d refused)\n",
+		cost.USDRange(c.Estimate.LowUSD, c.Estimate.HighUSD), c.BudgetUSD, c.ActualUSD, c.ChargedUSD, c.Executions, c.CappedExecutions, c.RefusedExecutions)
+}
+
 // Summary writes a human-readable table of the results.
 func (r *Results) Summary(w io.Writer) {
 	fmt.Fprintf(w, "benchmark: harness %s %s (model %s), %d fixture(s) × %d trial(s), rules %s\n",
 		r.Harness.Name, r.Harness.Version, orDash(r.Harness.Model), len(r.Fixtures), r.Trials, r.Matching.Rules)
-	c := r.Cost
-	fmt.Fprintf(w, "cost: estimate %s, budget $%.2f; reported $%.2f, charged $%.2f over %d executions (%d charged at cap, %d refused)\n",
-		cost.USDRange(c.Estimate.LowUSD, c.Estimate.HighUSD), c.BudgetUSD, c.ActualUSD, c.ChargedUSD, c.Executions, c.CappedExecutions, c.RefusedExecutions)
+	r.Cost.summary(w)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "fixture\ttrial\tstatus\tfindings\tactual\trun")
 	for _, f := range r.Fixtures {

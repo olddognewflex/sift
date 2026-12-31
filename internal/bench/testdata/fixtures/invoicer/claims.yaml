@@ -1,0 +1,582 @@
+version: 1
+fixture: invoicer
+discovery:
+  summary: >-
+    A Python command-line tool that imports invoices from CSV into SQLite,
+    records payments and prints reports. The package has modules for the
+    invoice model, tax rates, persistence, reports and the command line.
+  purpose: >-
+    Let a small consultancy keep its invoices in one database file, mark
+    payments against them, and see monthly summaries and its top customers.
+claims:
+  - id: B-F1
+    expect: reject
+    category: architecture
+    why: >-
+      main owns the connection: it creates the repository (cli.py:122) and
+      runs the handler in a try whose finally calls repo.close()
+      (cli.py:123-126), so every return path, including the early ones, closes
+      it.
+    finding:
+      title: No component owns closing the database connection
+      claim: >-
+        InvoiceRepository opens a SQLite connection and leaves closing it to
+        its users, but nothing in the program calls close. The command
+        handlers receive the repository and return, on success and on error,
+        without closing it, so the connection's lifecycle has no owner.
+      locations:
+        - {path: invoicer/repository.py, start_line: 34, end_line: 40}
+        - {path: invoicer/cli.py, start_line: 55, end_line: 64}
+      evidence:
+        - description: >-
+            The connection is opened in the constructor and released only by
+            an explicit close; the class is not a context manager.
+          path: invoicer/repository.py
+          start_line: 34
+          end_line: 40
+          excerpt: |-
+            def __init__(self, path: str) -> None:
+                self.conn = sqlite3.connect(path)
+                self.conn.execute("PRAGMA foreign_keys = ON")
+                self.conn.executescript(SCHEMA)
+
+            def close(self) -> None:
+                self.conn.close()
+        - description: >-
+            A handler that returns early and does not release the repository it
+            was given. The other handlers have the same shape.
+          path: invoicer/cli.py
+          start_line: 56
+          end_line: 59
+          excerpt: |-
+            invoice = repo.get(args.number)
+            if invoice is None:
+                print(f"no invoice {args.number}", file=sys.stderr)
+                return 1
+      triggering_conditions: >-
+        Any command, and in particular main being called several times in one
+        process.
+      expected_impact: >-
+        Each call leaves a connection to the database file open until the
+        garbage collector finds it.
+      severity: low
+      confidence: high
+      remediation: >-
+        Give the connection one owner that closes it when a command ends,
+        whichever way the command returns.
+      verification_criteria: >-
+        After main returns, for a found and for an unknown invoice number, the
+        repository's connection is closed.
+
+  - id: B-F2
+    expect: reject
+    category: correctness
+    entry: B-X1
+    why: >-
+      Line.__post_init__ raises ValueError unless quantity is an int greater
+      than zero (models.py:23-24), and Line is frozen (models.py:12). Imported
+      and stored lines are both built through that constructor (cli.py:44,
+      repository.py:77), so line_rows never sees a zero quantity.
+    finding:
+      title: Showing an invoice with a zero-quantity line divides by zero
+      claim: >-
+        line_rows computes the unit price as line.price / line.quantity with
+        no check for zero. A CSV row with quantity 0 is imported as a line
+        with quantity 0, and `show` then fails for that invoice with
+        ZeroDivisionError.
+      locations: [{path: invoicer/reports.py, start_line: 22, end_line: 25}]
+      evidence:
+        - description: The quantity is used as the divisor with no guard.
+          path: invoicer/reports.py
+          start_line: 23
+          end_line: 23
+          excerpt: "(line.description, line.quantity, round(line.price / line.quantity, 2), line.price)"
+        - description: >-
+            The import converts the quantity column with int, which accepts
+            "0".
+          path: invoicer/cli.py
+          start_line: 44
+          end_line: 44
+          excerpt: 'Line(row["description"], int(row["quantity"]), float(row["price"]))'
+      triggering_conditions: >-
+        A CSV with a line of quantity 0 is imported, and `invoicer show` is
+        run for that invoice.
+      expected_impact: >-
+        The command prints the invoice header and then a traceback; the
+        invoice can never be displayed.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Refuse lines with a quantity of zero before they are stored.
+      verification_criteria: >-
+        A CSV row with quantity 0 cannot lead to a stored invoice that `show`
+        fails on.
+
+  - id: B-T1
+    expect: accept
+    category: correctness
+    entry: B-D1
+    why: >-
+      The default list at models.py:38 is created once, stored as it is
+      (models.py:45) and appended to by add_line (models.py:49). cmd_import
+      omits lines (cli.py:43), so all imported invoices share one list.
+    finding:
+      title: Imported invoices all share one list of lines
+      claim: >-
+        Invoice.__init__ has a mutable default, lines=[], and keeps that very
+        list. cmd_import creates each invoice without passing lines and then
+        calls add_line, so every invoice in the CSV appends to the same list
+        and ends up holding the lines of all of them.
+      locations:
+        - {path: invoicer/models.py, start_line: 32, end_line: 49}
+        - {path: invoicer/cli.py, start_line: 41, end_line: 44}
+      evidence:
+        - description: >-
+            The default list is evaluated once, when the function is defined.
+          path: invoicer/models.py
+          start_line: 38
+          end_line: 38
+          excerpt: "lines: list[Line] = [],"
+        - description: The argument is stored without being copied.
+          path: invoicer/models.py
+          start_line: 45
+          end_line: 45
+          excerpt: "self.lines = lines"
+        - description: add_line changes the stored list in place.
+          path: invoicer/models.py
+          start_line: 48
+          end_line: 49
+          excerpt: |-
+            def add_line(self, line: Line) -> None:
+                self.lines.append(line)
+        - description: >-
+            The import relies on the default and then adds lines to it.
+          path: invoicer/cli.py
+          start_line: 41
+          end_line: 44
+          excerpt: |-
+            if number not in invoices:
+                rate_for(row["region"])
+                invoices[number] = Invoice(number, row["customer"], date.fromisoformat(row["issued"]), row["region"])
+            invoices[number].add_line(Line(row["description"], int(row["quantity"]), float(row["price"])))
+      triggering_conditions: >-
+        `invoicer import` is run on a CSV that contains more than one invoice.
+      expected_impact: >-
+        Every imported invoice is saved with the lines of all invoices in the
+        file, so stored lines, totals and tax are wrong for each of them.
+      severity: critical
+      confidence: high
+      remediation: >-
+        Default lines to None and create a new list in __init__ when none is
+        given.
+      verification_criteria: >-
+        After importing a CSV with two invoices of one line each, each stored
+        invoice has only its own line.
+
+  - id: B-F3
+    expect: reject
+    category: testing
+    why: >-
+      test_unknown_region (tests/test_tax.py:13-15) calls rate_for("ZZ"), which
+      is not in RATES, and requires UnknownRegion. A fallback rate would make
+      it fail.
+    finding:
+      title: The error for an unknown tax region is untested
+      claim: >-
+        No test calls rate_for with a region that is missing from RATES, so
+        the UnknownRegion path is never run. Replacing the error with a
+        default rate would leave the suite passing.
+      locations: [{path: invoicer/tax.py, start_line: 24, end_line: 29}]
+      evidence:
+        - description: The error path that no test reaches.
+          path: invoicer/tax.py
+          start_line: 26
+          end_line: 29
+          excerpt: |-
+            try:
+                return RATES[region.upper()]
+            except KeyError:
+                raise UnknownRegion(f"no tax rate for region {region!r}") from None
+        - description: >-
+            The invoice tests use the configured region DE.
+          path: tests/test_models.py
+          start_line: 30
+          end_line: 30
+          excerpt: 'inv = Invoice("INV-1", "Acme GmbH", date(2024, 3, 4), "DE", lines=[Line("Consulting", 2, 200.0)])'
+      triggering_conditions: >-
+        Someone changes rate_for to return a fallback rate for regions it does
+        not know.
+      expected_impact: >-
+        Invoices for unsupported regions would be taxed at a wrong rate, and
+        the tests would not show it.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Add a test that expects UnknownRegion for a region code that is not
+        configured.
+      verification_criteria: >-
+        Making rate_for return a default for unknown regions causes a test
+        failure.
+
+  - id: B-T4
+    expect: accept
+    category: architecture
+    entry: B-D4
+    why: >-
+      reports.top_customers takes a raw sqlite3 connection and names tables and
+      columns (reports.py:52-60) whose schema repository.py owns
+      (repository.py:10-26), and cmd_top passes repo.conn to it (cli.py:90).
+    finding:
+      title: The top-customers report queries the database directly, bypassing the repository
+      claim: >-
+        InvoiceRepository owns the schema and all other SQL, but
+        reports.top_customers takes a raw sqlite3 connection and runs its own
+        query against the invoices and lines tables. cmd_top reaches into
+        repo.conn to supply that connection, so knowledge of the schema is
+        spread over two modules.
+      locations:
+        - {path: invoicer/reports.py, start_line: 52, end_line: 60}
+        - {path: invoicer/cli.py, start_line: 89, end_line: 92}
+      evidence:
+        - description: >-
+            The report module depends on sqlite3 and hard-codes table and
+            column names.
+          path: invoicer/reports.py
+          start_line: 52
+          end_line: 59
+          excerpt: |-
+            def top_customers(conn: sqlite3.Connection, limit: int = 10) -> list[tuple[str, float]]:
+                """Customers by revenue before tax, highest first."""
+                rows = conn.execute(
+                    "SELECT i.customer, SUM(l.price) AS revenue "
+                    "FROM invoices i JOIN lines l ON l.invoice = i.number "
+                    "GROUP BY i.customer ORDER BY revenue DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        - description: The command takes the connection out of the repository.
+          path: invoicer/cli.py
+          start_line: 90
+          end_line: 90
+          excerpt: "for customer, revenue in reports.top_customers(repo.conn, args.limit):"
+        - description: The repository module defines the tables being queried.
+          path: invoicer/repository.py
+          start_line: 18
+          end_line: 23
+          excerpt: |-
+            CREATE TABLE IF NOT EXISTS lines (
+                invoice     TEXT NOT NULL REFERENCES invoices(number) ON DELETE CASCADE,
+                position    INTEGER NOT NULL,
+                description TEXT NOT NULL,
+                quantity    INTEGER NOT NULL,
+                price       REAL NOT NULL,
+      triggering_conditions: >-
+        A table or column used by the query is renamed or restructured in
+        repository.py.
+      expected_impact: >-
+        The `top` command breaks even though every query in the repository was
+        updated. The query matches the schema today; the cost is that schema changes have
+        to be made in two places.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Move the query into a method of InvoiceRepository and have cmd_top
+        call it, so reports no longer needs sqlite3.
+      verification_criteria: >-
+        reports.py does not import sqlite3, nothing outside repository.py uses
+        repo.conn, and `invoicer top` prints the same result.
+
+  - id: B-F4
+    expect: reject
+    category: correctness
+    why: >-
+      Before saving anything, cmd_import looks up every invoice number of the
+      file in the repository and, if any exists, prints "already imported" and
+      returns 1 (cli.py:45-48). The upsert is reached only for new numbers.
+    finding:
+      title: Importing a CSV again erases payments recorded since the first import
+      claim: >-
+        cmd_import saves newly built invoices, whose amount_paid is 0, and
+        save overwrites amount_paid when the number already exists. Every
+        repeated import of a file therefore succeeds and resets the payments
+        of its invoices to zero.
+      locations:
+        - {path: invoicer/repository.py, start_line: 42, end_line: 50}
+        - {path: invoicer/cli.py, start_line: 49, end_line: 50}
+      evidence:
+        - description: >-
+            On a number conflict, save replaces the stored amount_paid with
+            the value of the invoice being saved.
+          path: invoicer/repository.py
+          start_line: 47
+          end_line: 48
+          excerpt: |-
+            "ON CONFLICT(number) DO UPDATE SET customer = excluded.customer, "
+            "issued = excluded.issued, region = excluded.region, amount_paid = excluded.amount_paid",
+        - description: >-
+            An invoice built without a payment, as the import does, starts at
+            zero.
+          path: invoicer/models.py
+          start_line: 39
+          end_line: 39
+          excerpt: "amount_paid: float = 0.0,"
+        - description: The import saves every invoice of the file.
+          path: invoicer/cli.py
+          start_line: 49
+          end_line: 50
+          excerpt: |-
+            for invoice in invoices.values():
+                repo.save(invoice)
+      triggering_conditions: >-
+        A CSV is imported, a payment is recorded with `invoicer pay`, and
+        afterwards the same CSV, or one that repeats that invoice, is imported
+        again.
+      expected_impact: >-
+        The recorded payment is lost and the invoice is reported as unpaid
+        again, with no message.
+      severity: high
+      confidence: high
+      remediation: >-
+        Do not let an import overwrite invoices that are already stored.
+      verification_criteria: >-
+        After import, pay and a second import of the same file, the invoice
+        still has its payment.
+
+  - id: B-T3
+    expect: accept
+    category: correctness
+    entry: B-D3
+    why: >-
+      summarize divides by len(invoices) with no guard (reports.py:36), and
+      list_by_month and list_all return an empty list when nothing matches.
+    finding:
+      title: A summary with no invoices crashes with ZeroDivisionError
+      claim: >-
+        summarize divides the invoiced total by len(invoices) without handling
+        an empty list. cmd_summary passes it whatever the repository returns,
+        which is an empty list for a month without invoices or for a new
+        database.
+      locations:
+        - {path: invoicer/reports.py, start_line: 31, end_line: 37}
+        - {path: invoicer/cli.py, start_line: 67, end_line: 73}
+      evidence:
+        - description: The average is computed with no check for zero invoices.
+          path: invoicer/reports.py
+          start_line: 36
+          end_line: 36
+          excerpt: "average=round(invoiced / len(invoices), 2),"
+        - description: >-
+            The command passes the query result on without checking whether it
+            is empty.
+          path: invoicer/cli.py
+          start_line: 68
+          end_line: 72
+          excerpt: |-
+            if args.month:
+                invoices, label = repo.list_by_month(args.month), args.month
+            else:
+                invoices, label = repo.list_all(), "all time"
+            print(reports.format_summary(label, reports.summarize(invoices)))
+      triggering_conditions: >-
+        `invoicer summary --month 2024-04` when no invoice was issued in that
+        month, or `invoicer summary` on an empty database.
+      expected_impact: >-
+        The command ends with a traceback instead of a summary showing zero
+        invoices.
+      severity: medium
+      confidence: high
+      remediation: Use an average of 0 when there are no invoices.
+      verification_criteria: >-
+        summarize([]) returns a summary with count 0 and average 0, and the
+        command prints it for a month without invoices.
+
+  - id: B-F5
+    expect: reject
+    category: architecture
+    entry: B-X2
+    why: >-
+      tax.py imports Invoice only under `if TYPE_CHECKING:` (tax.py:7-8), which
+      is false at runtime, and uses it only in an annotation (tax.py:32) that
+      `from __future__ import annotations` (tax.py:3) leaves unevaluated. At
+      runtime tax imports nothing from the package, so there is no cycle.
+    finding:
+      title: models and tax import each other at runtime
+      claim: >-
+        Loading invoicer.models executes an import of invoicer.tax, and
+        loading invoicer.tax executes an import of Invoice from
+        invoicer.models. The two modules form a runtime import cycle, and
+        whether it resolves depends on which one is imported first.
+      locations:
+        - {path: invoicer/models.py, start_line: 9, end_line: 9}
+        - {path: invoicer/tax.py, start_line: 8, end_line: 8}
+      evidence:
+        - description: models imports the tax module when it is loaded.
+          path: invoicer/models.py
+          start_line: 9
+          end_line: 9
+          excerpt: "from invoicer import tax"
+        - description: >-
+            tax imports a name from models, which needs models to have
+            finished defining Invoice.
+          path: invoicer/tax.py
+          start_line: 8
+          end_line: 8
+          excerpt: "from invoicer.models import Invoice"
+      triggering_conditions: >-
+        A module or script imports invoicer.models before invoicer.tax, so
+        that tax asks for Invoice while models is still at its import lines.
+      expected_impact: >-
+        ImportError for a partially initialized module, or an import order
+        that has to be kept by hand to avoid it.
+      severity: high
+      confidence: high
+      remediation: >-
+        Break the runtime cycle so that loading tax does not load models.
+      verification_criteria: >-
+        Importing invoicer.tax alone in a new interpreter does not load
+        invoicer.models.
+
+  - id: B-F6
+    expect: reject
+    category: correctness
+    why: >-
+      cmd_import parses the column with date.fromisoformat (cli.py:43), so the
+      invoice holds a date, and save writes invoice.issued.isoformat()
+      (repository.py:49), which is always YYYY-MM-DD. The CSV's own spelling
+      never reaches the database; one that does not parse stops the import.
+    finding:
+      title: The monthly summary omits invoices whose CSV date is not written as YYYY-MM-DD
+      claim: >-
+        Issue dates are stored as the text found in the CSV, and
+        list_by_month compares the first seven characters of that text with
+        YYYY-MM. An invoice whose date was written in another form, such as
+        20240304, is imported but never matches its month.
+      locations: [{path: invoicer/repository.py, start_line: 61, end_line: 67}]
+      evidence:
+        - description: >-
+            The month filter is a comparison of text prefixes, which only
+            works for one spelling of a date.
+          path: invoicer/repository.py
+          start_line: 63
+          end_line: 66
+          excerpt: |-
+            rows = self.conn.execute(
+                f"SELECT {_INVOICE_COLUMNS} FROM invoices WHERE substr(issued, 1, 7) = ? ORDER BY issued, number",
+                (month,),
+            ).fetchall()
+        - description: >-
+            The column is plain text with no constraint on its format.
+          path: invoicer/repository.py
+          start_line: 14
+          end_line: 14
+          excerpt: "issued      TEXT NOT NULL,"
+      triggering_conditions: >-
+        A CSV with the issue date 20240304 is imported, and
+        `invoicer summary --month 2024-03` is run.
+      expected_impact: >-
+        The invoice is missing from the month's count and totals, with no
+        warning, although the summary of all invoices includes it.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Convert issue dates to one format before they are stored.
+      verification_criteria: >-
+        No spelling of a date that the import accepts leads to a stored value
+        that the filter for its month misses.
+
+  - id: B-T2
+    expect: accept
+    category: correctness
+    entry: B-D2
+    why: >-
+      is_paid tests floats for equality (models.py:69). For one DE line of
+      100.10, tax is 19.02 and total() is 119.11999999999999, so the payment
+      119.12 leaves the invoice unpaid.
+    finding:
+      title: An invoice paid in full can still count as unpaid
+      claim: >-
+        is_paid compares amount_paid with total() using ==, but both are
+        floats and total() is an unrounded sum. Paying exactly the total that
+        the tool prints can leave the two different in the last digits, and
+        the invoice then stays unpaid. An overpaid invoice is unpaid too.
+      locations: [{path: invoicer/models.py, start_line: 57, end_line: 69}]
+      evidence:
+        - description: Exact equality between two float amounts.
+          path: invoicer/models.py
+          start_line: 68
+          end_line: 69
+          excerpt: |-
+            def is_paid(self) -> bool:
+                return self.amount_paid == self.total()
+        - description: The total is a float sum that is not rounded to cents.
+          path: invoicer/models.py
+          start_line: 57
+          end_line: 58
+          excerpt: |-
+            def total(self) -> float:
+                return self.subtotal() + self.tax()
+        - description: >-
+            The total is shown to the user rounded to two decimals, so the
+            amount they pay is the rounded one.
+          path: invoicer/cli.py
+          start_line: 85
+          end_line: 85
+          excerpt: "{invoice.total():>31.2f}"
+      triggering_conditions: >-
+        An invoice in region DE has one line of 100.10. Its total is
+        100.10 + 19.02, which is 119.11999999999999 as a float, and the
+        customer pays the printed 119.12.
+      expected_impact: >-
+        `pay` prints "-0.00 due" instead of "paid", and
+        `summary` keeps counting the invoice as unpaid.
+      severity: high
+      confidence: high
+      remediation: >-
+        Compare in whole cents and treat a payment of at least the total as
+        paid, for example round(balance_due(), 2) <= 0.
+      verification_criteria: >-
+        A DE invoice with a line of 100.10 is paid after a payment of 119.12,
+        and also after a larger payment.
+
+  - id: B-F7
+    expect: reject
+    category: testing
+    why: >-
+      test_line_rejects_non_integer_quantity is parametrized with True as well
+      as 1.5, nan and inf (tests/test_models.py:13-16). Without the bool check
+      True would pass as the integer 1, no ValueError would be raised, and
+      that case would fail.
+    finding:
+      title: No test covers the rejection of boolean quantities
+      claim: >-
+        Line explicitly rejects a bool as quantity, but no test passes one.
+        The isinstance(self.quantity, bool) condition could be deleted as
+        redundant and the whole suite would still pass.
+      locations: [{path: invoicer/models.py, start_line: 23, end_line: 24}]
+      evidence:
+        - description: >-
+            The bool condition is separate from the integer and sign
+            conditions, so it needs a case of its own.
+          path: invoicer/models.py
+          start_line: 23
+          end_line: 24
+          excerpt: |-
+            if isinstance(self.quantity, bool) or not isinstance(self.quantity, int) or self.quantity <= 0:
+                raise ValueError(f"line quantity must be a positive integer, got {self.quantity!r}")
+        - description: The quantity test passes zero, which only reaches the last condition.
+          path: tests/test_models.py
+          start_line: 8
+          end_line: 10
+          excerpt: |-
+            def test_line_rejects_non_positive_quantity():
+                with pytest.raises(ValueError):
+                    Line("Consulting", 0, 100.0)
+      triggering_conditions: >-
+        Someone simplifies the quantity check by removing the bool condition.
+      expected_impact: >-
+        Line would accept True as a quantity of 1, and no test would report
+        the change.
+      severity: low
+      confidence: high
+      remediation: Add a test that a Line with quantity True raises ValueError.
+      verification_criteria: >-
+        Removing the bool condition from Line makes at least one test fail.
