@@ -53,6 +53,36 @@ type Options struct {
 	Now func() time.Time
 }
 
+// normalize checks the budget and trials and fills in the defaults. It
+// returns the number of trials.
+func (o *Options) normalize() (int, error) {
+	if err := CheckBudget(o.Budget); err != nil {
+		return 0, err
+	}
+	trials := max(o.Trials, 1)
+	if trials > MaxTrials {
+		return 0, fmt.Errorf("%d trials: at most %d are allowed", trials, MaxTrials)
+	}
+	if o.BudgetKey == "" {
+		o.BudgetKey = "budget"
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return trials, nil
+}
+
+// checkEstimate refuses to go on without a budget (ErrNoBudget) or over it.
+func (o Options) checkEstimate(est contract.CostEstimate) error {
+	if o.Budget == 0 {
+		return ErrNoBudget
+	}
+	if cost.OverBudget(est, o.Budget) {
+		return fmt.Errorf("benchmark estimate up to $%.2f exceeds %s $%.2f; nothing was spent", est.HighUSD, o.BudgetKey, o.Budget)
+	}
+	return nil
+}
+
 func (o Options) logf(format string, args ...any) {
 	if o.Log != nil {
 		fmt.Fprintf(o.Log, "bench: "+format+"\n", args...)
@@ -243,18 +273,9 @@ func RecommendedBudget(high float64, cfg config.Config) float64 {
 // failed, partial or interrupted audit is incomplete too, so every fixture
 // has a run for every trial.
 func Run(ctx context.Context, opts Options) (*Results, error) {
-	if err := CheckBudget(opts.Budget); err != nil {
+	trials, err := opts.normalize()
+	if err != nil {
 		return nil, err
-	}
-	trials := max(opts.Trials, 1)
-	if trials > MaxTrials {
-		return nil, fmt.Errorf("%d trials: at most %d are allowed", trials, MaxTrials)
-	}
-	if opts.BudgetKey == "" {
-		opts.BudgetKey = "budget"
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
 	}
 	p, err := prepare(ctx, opts, trials)
 	if err != nil {
@@ -269,27 +290,54 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opts.Budget == 0 {
-		return res, ErrNoBudget
+	if err := opts.checkEstimate(p.total); err != nil {
+		return res, err
 	}
-	if cost.OverBudget(p.total, opts.Budget) {
-		return res, fmt.Errorf("benchmark estimate up to $%.2f exceeds %s $%.2f; nothing was spent", p.total.HighUSD, opts.BudgetKey, opts.Budget)
+	jobs := make([]job, len(opts.Fixtures))
+	for i, f := range opts.Fixtures {
+		jobs[i] = job{name: "fixture " + f.Name, cfg: fixtureConfig(cfg, f), repo: p.repos[i], high: p.per[i].HighUSD}
 	}
+	c, warnings := runJobs(ctx, opts, p, trials, jobs, func(i int, run RunResult) {
+		res.Fixtures[i].Runs = append(res.Fixtures[i].Runs, run)
+	})
+	c.Estimate, c.BudgetUSD = p.total, opts.Budget
+	res.Cost, res.Warnings = c, warnings
+	if _, err := res.Rescore(opts.Fixtures); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// job is one audit to repeat for every trial.
+type job struct {
+	name string
+	cfg  config.Config // cost.budget_usd is set to the budget left
+	repo string
+	high float64 // the audit's high estimate
+	// wrap, if set, wraps the guarded harness the audit runs through.
+	wrap func(harness.Harness) harness.Harness
+}
+
+// runJobs runs every job once per trial within the budget, as Run
+// describes, and gives record one result for each. It returns the spend
+// and the warnings.
+func runJobs(ctx context.Context, opts Options, p plan, trials int, jobs []job, record func(i int, run RunResult)) (CostInfo, []string) {
+	var warnings []string
 	warn := func(msg string) {
-		res.Warnings = append(res.Warnings, msg)
+		warnings = append(warnings, msg)
 		opts.logf("warning: %s", msg)
 	}
 	g := &guard{h: opts.Harness, budget: opts.Budget, enforced: p.enforced}
 	if !p.enforced {
 		warn(fmt.Sprintf("harness %s does not enforce a per-execution budget; only the estimate guards spend", p.info.Name))
-	} else if need := p.total.HighUSD + reserve(cfg); opts.Budget < need-1e-9 {
+	} else if need := p.total.HighUSD + reserve(opts.Config); opts.Budget < need-1e-9 {
 		warn(fmt.Sprintf("%s $%.2f is below the high estimate plus the in-flight reserve ($%.2f + $%.2f); executions near the end will be refused, so the run is likely to end incomplete (recommended: $%.0f)",
-			opts.BudgetKey, opts.Budget, p.total.HighUSD, reserve(cfg), RecommendedBudget(p.total.HighUSD, cfg)))
+			opts.BudgetKey, opts.Budget, p.total.HighUSD, reserve(opts.Config), RecommendedBudget(p.total.HighUSD, opts.Config)))
 	}
 	stopped := false
-	// Trial-major, so a stop leaves every fixture's earlier trials done.
+	// Trial-major, so a stop leaves every job's earlier trials done.
 	for trial := 1; trial <= trials; trial++ {
-		for i, f := range opts.Fixtures {
+		for i, j := range jobs {
 			run := RunResult{Trial: trial, Status: StatusSkipped, Observations: []Observation{}}
 			spent, started := g.spent()
 			switch {
@@ -299,22 +347,23 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 				}
 				stopped = true
 			case stopped:
-			case !nextAllowed(spent, p.per[i].HighUSD, opts.Budget):
+			case !nextAllowed(spent, j.high, opts.Budget):
 				stopped = true
-				warn(fmt.Sprintf("spend guard: $%.2f spent + $%.2f (next audit's high estimate) exceeds %s $%.2f; the remaining runs were not started", spent, p.per[i].HighUSD, opts.BudgetKey, opts.Budget))
+				warn(fmt.Sprintf("spend guard: $%.2f spent + $%.2f (next audit's high estimate) exceeds %s $%.2f; the remaining runs were not started", spent, j.high, opts.BudgetKey, opts.Budget))
 			default:
-				opts.logf("fixture %s, trial %d of %d", f.Name, trial, trials)
-				cfg.Cost.BudgetUSD = round6(opts.Budget - spent)
-				run = auditOnce(ctx, auditOptions(opts, fixtureConfig(cfg, f), g, p.repos[i]), trial)
+				opts.logf("%s, trial %d of %d", j.name, trial, trials)
+				j.cfg.Cost.BudgetUSD = round6(opts.Budget - spent)
+				var h harness.Harness = g
+				if j.wrap != nil {
+					h = j.wrap(g)
+				}
+				run = auditOnce(ctx, auditOptions(opts, j.cfg, h, j.repo), trial)
 				charged, now := g.spent()
 				run.ChargedUSD, run.Executions = round6(charged-spent), now-started
 			}
-			res.Fixtures[i].Runs = append(res.Fixtures[i].Runs, run)
+			record(i, run)
 		}
 	}
-	c := &res.Cost
-	c.ActualUSD, c.ChargedUSD, c.Executions = g.reported, g.charged, g.executions
-	c.ReportedExecutions, c.CappedExecutions, c.RefusedExecutions = g.reportedExecs, g.capped, g.refused
 	if g.capped > 0 {
 		warn(fmt.Sprintf("%d execution(s) reported no cost and were each charged at its cap", g.capped))
 	}
@@ -324,10 +373,8 @@ func Run(ctx context.Context, opts Options) (*Results, error) {
 	if !p.enforced && g.reportedExecs < g.executions {
 		warn(fmt.Sprintf("harness %s reported no cost for %d of %d executions; only the estimate guards spend", p.info.Name, g.executions-g.reportedExecs, g.executions))
 	}
-	if _, err := res.Rescore(opts.Fixtures); err != nil {
-		return res, err
-	}
-	return res, nil
+	return CostInfo{ActualUSD: g.reported, ChargedUSD: g.charged, Executions: g.executions,
+		ReportedExecutions: g.reportedExecs, CappedExecutions: g.capped, RefusedExecutions: g.refused}, warnings
 }
 
 func newResults(opts Options, cfg config.Config, p plan, trials int) (*Results, error) {

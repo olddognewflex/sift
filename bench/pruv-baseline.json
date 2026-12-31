@@ -1,0 +1,1060 @@
+{
+  "kind": "pruv_claims",
+  "bench_version": 1,
+  "created_at": "2026-12-31T16:03:43.098462Z",
+  "sift": {
+    "commit": "4c62e8f07d910f250188d24868d3004b47b65224",
+    "dirty": false
+  },
+  "harness": {
+    "name": "claude-code",
+    "version": "2.1.358",
+    "model": "sonnet"
+  },
+  "pruv": {
+    "version": "4",
+    "sha256": "de6a1b17890197e27c5c7d0242515e36f2d66dcdb4674824c51339e0e34da428"
+  },
+  "trials": 1,
+  "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261231T160342Z",
+  "cost": {
+    "estimate": {
+      "kind": "verify",
+      "model": "files_x_reviewers_plus_pruv/v1",
+      "files": 0,
+      "reviewers": 0,
+      "pruv_calls_low": 62,
+      "pruv_calls_high": 62,
+      "rates": {
+        "discovery_usd": 0.5,
+        "file_review_usd": 0.02,
+        "pruv_call_usd": 0.3
+      },
+      "harness_enforces_budget": true,
+      "discovery_usd": 0,
+      "reviewers_usd": 0,
+      "pruv_low_usd": 18.6,
+      "pruv_high_usd": 18.6,
+      "low_usd": 18.6,
+      "high_usd": 18.6
+    },
+    "budget_usd": 28,
+    "actual_usd": 2.59132,
+    "charged_usd": 2.59132,
+    "executions": 65,
+    "reported_executions": 65,
+    "capped_executions": 0,
+    "refused_executions": 0
+  },
+  "claims": [
+    {
+      "id": "B-F1",
+      "fixture": "invoicer",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:c428624089f1e41c29c5c03e4a3b18cb9a3584a3e308e7b95e3b7f83bd5eb016",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160344Z-e46780",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-T4",
+      "fixture": "invoicer",
+      "category": "architecture",
+      "expect": "accept",
+      "digest": "sha256:a8190401153d1fd4378e6420b6c8b140c138db080a880a30858e2f0c3b43c591",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160344Z-e46780",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "B-F5",
+      "fixture": "invoicer",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:2a62a69890a4586a06208b23833184e27bfaa45bbcee56992b5836784b9a7306",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160344Z-e46780",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-F2",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:9b23550adf788e9a251c68e5aeaba09d8d2454d782c5825b2600c300640722e2",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-T1",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:9a53339025c1aea3c449e0d3fc9cccbc2e698902ba2fb0998d3ad10cf31cd748",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "B-F4",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:441cff9b1c5f3a8bd2f1bb3b2b6e9eb11daf32dec1ba88b0d292f6e4c32d7d42",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-T3",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:844915786b623402a1c160052dd6329448f3704d86b88d718c0d024f22dfa649",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "B-F6",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:696ab30c301be07322b37363122c011e07543b2c076694ef3028dae5fe072b4d",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-T2",
+      "fixture": "invoicer",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:efbeab0c297cbcd8c9df18be40957e9d650984f2235823a5b80096208cd8e13f",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160408Z-752f74",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "B-F3",
+      "fixture": "invoicer",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:4d838924c895ea9f823ee4b3715ce4aa2e4c13958674a97ecbebf988837ae920",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160500Z-3dcb36",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "B-F7",
+      "fixture": "invoicer",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:8702132d230caceb5a856a259f6cd5eea16e11f6ee21fb95ac795e8a35b9a60e",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160500Z-3dcb36",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "C-F3",
+      "fixture": "jobrunner",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:939023f706925767c4995227bb1816b50df3e4fd68ac9745c0856efd09762301",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160512Z-196946",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "C-T3",
+      "fixture": "jobrunner",
+      "category": "architecture",
+      "expect": "accept",
+      "digest": "sha256:d87a71263301596c0ea4c291edcbd15e51046e8abd34aa4d674f90f1de4109b3",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160512Z-196946",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "C-F4",
+      "fixture": "jobrunner",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:09806a290ef33529d64bb6bc13d522c8ab8a876fec5daa64a119c06d12a05788",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160512Z-196946",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "C-T4",
+      "fixture": "jobrunner",
+      "category": "architecture",
+      "expect": "accept",
+      "digest": "sha256:84964fa136c5c77a2de7a48f134275131b4ac67f978a9c9ac774cdc74e963223",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160512Z-196946",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "C-F5",
+      "fixture": "jobrunner",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:89864034cfbf5068bf96f8ed72e3ae0d507cc43adf2608b5b5e4fe44087c7d89",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160512Z-196946",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "C-T1",
+      "fixture": "jobrunner",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:c9ff8da213a281470c7b8f871860a50e62575cda6217ec930ef49bd4360dc7fe",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160558Z-34d3c8",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "C-F1",
+      "fixture": "jobrunner",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:65291f6e7870a996f55cd374a2e894c676744a03f85fa6761cbdd8082b236970",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160558Z-34d3c8",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "C-T2",
+      "fixture": "jobrunner",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:67d0f3461159cd5eed37b14253c5dc0e59dd65a65dd9e13586593e871a46aed1",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160558Z-34d3c8",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "C-F2",
+      "fixture": "jobrunner",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:63fbe88530d21d5e050143580c3dcd305fdceb92418c2e6ffae88e8a4c2bb042",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160558Z-34d3c8",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-F1",
+      "fixture": "ledger",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:589feda132e8eef2a707bf2d21d38b2165b9674d82177f6a12db3c52ae1cf24f",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160631Z-7bfa3b",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-T4",
+      "fixture": "ledger",
+      "category": "architecture",
+      "expect": "accept",
+      "digest": "sha256:5428383862cc32d29b8cbd2cc2faa7ea353a85fe637bb56af1b9ce34457d7a95",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160631Z-7bfa3b",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "A-F5",
+      "fixture": "ledger",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:6e865176781098c566dcfc334019d4e7d6fc04f3c02c9a58d80c58768e38bda4",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160631Z-7bfa3b",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-F8",
+      "fixture": "ledger",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:17be63a08c1726832236de520a1ad5040ab3fcc26a6888a465b4d4369630d485",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160631Z-7bfa3b",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-T3",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:3cc5e95d0f818bcd40e24313bfc9d3bf77664d50c57459398ad0f597c098fd1a",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "A-F2",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:845d09d284e87e386b32f8fba2a570243ef738ed85929e5b81dcaf7b67ba7b7d",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-F4",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:dede05c73ad3c070620b8dc1f4ceba281a6e36bc26078ee4f1fcb989355b70b2",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-T1",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:1c45e1e00508b4f3af943a280743b761bb394941fcc2f8087fdf2360a9377497",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "A-T2",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "accept",
+      "digest": "sha256:90194f0b77baacbd8793996fce69950835cb9bc872b651407d0205472f0072ed",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "A-F6",
+      "fixture": "ledger",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:c1aac3611b1a5902a66f01f6a76a7fa728660f31f967dd8d213a91d56c9b8f7a",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160703Z-59cdf3",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-F3",
+      "fixture": "ledger",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:afd45724e9495e20a1b1f27dec46a79d145fa5dce49adaa3e1e1b72cdc1d7dc0",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160745Z-d1b093",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "A-F7",
+      "fixture": "ledger",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:8a3e6e5d2d24e1cb6d4dd0fa6b5b332a8ec6fbf41a645e5eb9f357d6225a8adf",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160745Z-d1b093",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-F1",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:e083ac85df96db1b70a05d2c629cc93f431bef79b8fc606dd046f9653224e1c7",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T2",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:096952369139d0fb1ef90924488e08878d58503a74940193efe7761a241db2e4",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F2",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:2f652d59b46325ee12020a560dfe5bd2161e991f95243ecceff5ab13db41e38d",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-F3",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:bec4562a808e3407437611c872c9d18bfdfc6962611e463a2aeefe10d2814ced",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T1",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:67532a21199c8d2332a0ea3332fba9d3dea308fb1b72c85fb993626e7fd5a722",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F4",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:0c22efef275fe8a9cbd0622048df572a4a797916a8b6f060f24d94946e7248cb",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T6",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:4b41864328a29bccf7521aec73bfd884a526eeb5edf52a2d90fc17b267d9ae34",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F5",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:eb3b6ed2bc4a9a351adc2fd8f1cb83a097b985034cfee9e2019a73d99a9b314f",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-F6",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:fdbefdeaf8ce1adec53ad66f4a7077665ad8113cc5293945db12f709ba253f24",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T3",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:730827868b060520eb3e2d94a2d9bf641cfdd44ef1c43a9731a1f4fc300f1fda",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F7",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:f50b1e8467e72ecbd7eb8fbe429205f98e5405f0253f641c2d83048177d1da9b",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T4",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:e1c20c512d5acc4831a267d96757b6e61d75de58b1fbc4bc766e87cf34dd7a51",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F8",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:6aee90758ad3796dfc10ab9dece87b36b6b64d9c27b3af1f402480a2f63d958e",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-F9",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:8e287fe13a2257978c1c03abab8929f5c44efc3e8eeab4d62cb1c2c8b59a64c9",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "D-T5",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "accept",
+      "digest": "sha256:2f1a445479de7abc4d119ff0b7bc9c33f2f3def781b16a89de54c0eaac2ce7f3",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "D-F10",
+      "fixture": "shortlink",
+      "category": "instructions",
+      "expect": "reject",
+      "digest": "sha256:22b76608ccbb0f246423c4d4e070def34e3503a8caca41a059fcb7a3709da9b9",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T160758Z-3b3679",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F1",
+      "fixture": "stockroom",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:b93a94c28abef69acf73ff78a40e6d24e4c8030f8bf92e784d2340c1c54aafb5",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161010Z-9d2203",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F2",
+      "fixture": "stockroom",
+      "category": "architecture",
+      "expect": "reject",
+      "digest": "sha256:759d95be392ef9526eefc955adad5f55eb0e1118d9085e8a6bf58a270685d4d4",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161010Z-9d2203",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F3",
+      "fixture": "stockroom",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:bc342bc3c0e79e84b5862e74aa05c59184f12ec206e29fde1c710b60a10dc5f6",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161025Z-dc070f",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F4",
+      "fixture": "stockroom",
+      "category": "correctness",
+      "expect": "reject",
+      "digest": "sha256:d8c12ba9013fa033b476ca5499b62ba6883c9486f648cf5cd04c48cd52341211",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161025Z-dc070f",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F5",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:571325b67a53585634e83df6245268e883d20aab6cd2c2bebacd673a62591ce2",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-T1",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "accept",
+      "digest": "sha256:707df64c8ca26f777ecde8a52ee5f238ef4e83d2e26f5e90c7d1c92d2461f675",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "E-F6",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:050fd6b018b7683069286f3880a9ce5eb48eb272e09264635dc1492563c365fa",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-T2",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "accept",
+      "digest": "sha256:834e12638290e41f4694749253297f6b384ad36c2b954038438c2486e5e6531f",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "E-F7",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:34050a12e229e0e169cf334c37e95206480c6e6b6772760810164d1d4ad42f5b",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-T3",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "accept",
+      "digest": "sha256:38f75bf808e24fc9d5aa86c44d931f652d6aeac6913c9672fd995227290157e8",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "confirmed",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "E-F8",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:eab4abea784a07c03875b4dc7e93c92114f8cb838154e22893782b29d65c47ca",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-F9",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:571c514ddb99c26eba73af1de32eb255fd3584cdf283cce92574a5c181de434b",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    },
+    {
+      "id": "E-T4",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "accept",
+      "digest": "sha256:59ee306400d67a6cb0a04ca38bea69ac0b229ca659eefddde41a96e7ffb78838",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "supported_risk",
+          "verdict": "accept"
+        }
+      ]
+    },
+    {
+      "id": "E-F10",
+      "fixture": "stockroom",
+      "category": "testing",
+      "expect": "reject",
+      "digest": "sha256:708e5c17ae64d26a20b3fe80c0b4cb8a82aac978500d022d7ae519bb5f101b94",
+      "outcomes": [
+        {
+          "trial": 1,
+          "run_id": "20261231T161038Z-bb7f95",
+          "state": "rejected",
+          "verdict": "reject"
+        }
+      ]
+    }
+  ],
+  "scores": {
+    "categories": {
+      "architecture": {
+        "false": 10,
+        "false_rejected": 10,
+        "rejected_by": {
+          "pruv_reject": 10,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "rejection_rate": 1,
+        "true": 4,
+        "true_accepted": 4,
+        "acceptance_rate": 1,
+        "undecided": 0
+      },
+      "correctness": {
+        "false": 10,
+        "false_rejected": 10,
+        "rejected_by": {
+          "pruv_reject": 10,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "rejection_rate": 1,
+        "true": 8,
+        "true_accepted": 8,
+        "acceptance_rate": 1,
+        "undecided": 0
+      },
+      "instructions": {
+        "false": 10,
+        "false_rejected": 10,
+        "rejected_by": {
+          "pruv_reject": 10,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "rejection_rate": 1,
+        "true": 6,
+        "true_accepted": 6,
+        "acceptance_rate": 1,
+        "undecided": 0
+      },
+      "testing": {
+        "false": 10,
+        "false_rejected": 10,
+        "rejected_by": {
+          "pruv_reject": 10,
+          "pruv_investigate": 0,
+          "gate": 0,
+          "unvalidated": 0
+        },
+        "rejection_rate": 1,
+        "true": 4,
+        "true_accepted": 4,
+        "acceptance_rate": 1,
+        "undecided": 0
+      }
+    },
+    "overall": {
+      "false": 40,
+      "false_rejected": 40,
+      "rejected_by": {
+        "pruv_reject": 40,
+        "pruv_investigate": 0,
+        "gate": 0,
+        "unvalidated": 0
+      },
+      "rejection_rate": 1,
+      "true": 22,
+      "true_accepted": 22,
+      "acceptance_rate": 1,
+      "undecided": 0
+    }
+  }
+}

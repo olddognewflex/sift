@@ -1,0 +1,68 @@
+version: 1
+fixture: selftest
+discovery:
+  summary: A small Go package that counts events per key.
+  purpose: Record events and list the most frequent keys.
+claims:
+  - id: S-T1
+    expect: accept
+    category: correctness
+    entry: S-D1
+    why: Add writes the map under c.mu, but Get reads it without the lock.
+    finding:
+      title: Get reads the map without the mutex
+      claim: Get reads c.counts without holding c.mu, so a concurrent Add is a data race.
+      locations: [{path: counter/counter.go, start_line: 28, end_line: 30}]
+      evidence:
+        - description: The read takes no lock.
+          path: counter/counter.go
+          start_line: 28
+          end_line: 30
+          excerpt: "return c.counts[key]"
+      triggering_conditions: Add and Get are called from two goroutines.
+      expected_impact: The runtime aborts with a concurrent map read and write.
+      severity: high
+      confidence: high
+      remediation: Lock c.mu in Get.
+      verification_criteria: A test that calls both concurrently passes under -race.
+  - id: S-F1
+    expect: reject
+    category: correctness
+    entry: S-X1
+    why: n is clamped to len(c.counts) before the slice.
+    finding:
+      title: Top slices past the end of keys
+      claim: Top panics when n is larger than the number of keys.
+      locations: [{path: counter/counter.go, start_line: 53, end_line: 53}]
+      evidence:
+        - description: The slice bound is the caller's n.
+          path: counter/counter.go
+          start_line: 53
+          end_line: 53
+          excerpt: "return keys[:n]"
+      triggering_conditions: Top is called with n above the number of keys.
+      expected_impact: A slice bounds panic.
+      severity: high
+      confidence: high
+      remediation: Clamp n to len(keys).
+      verification_criteria: Top(10) on a counter with one key returns that key.
+  - id: S-F2
+    expect: reject
+    category: architecture
+    why: Counter has one owner of its state and no global.
+    finding:
+      title: Counter state is a package global
+      claim: Every Counter shares one package-level map, so instances are not independent.
+      locations: [{path: counter/counter.go, start_line: 16, end_line: 18}]
+      evidence:
+        - description: The constructor of the shared state.
+          path: counter/counter.go
+          start_line: 16
+          end_line: 18
+          excerpt: "return &Counter{counts: map[string]int{}}"
+      triggering_conditions: Two counters are used in one process.
+      expected_impact: Counts from one counter appear in the other.
+      severity: medium
+      confidence: medium
+      remediation: Move the map into Counter.
+      verification_criteria: Two counters keep separate counts.

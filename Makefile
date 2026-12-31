@@ -1,4 +1,4 @@
-.PHONY: build install install-integrations test test-nolock race e2e conformance bench bench-rescore schemas lint clean
+.PHONY: build install install-integrations test test-nolock race e2e conformance bench bench-pruv bench-rescore schemas lint clean
 
 # The version stamped into the binary: sift --version and every manifest's
 # sift_version. By default it is `git describe --tags --always --dirty`
@@ -69,6 +69,18 @@ bench:
 	$(if $(BENCH_FIXTURES),SIFT_BENCH_FIXTURES='$(BENCH_FIXTURES)') \
 	$(if $(BENCH_UPDATE_BASELINE),SIFT_BENCH_UPDATE_BASELINE='$(BENCH_UPDATE_BASELINE)') \
 	go test ./internal/bench -run TestBenchLive -v -count=1 -timeout 6h
+
+# Live benchmark of Pruv alone (docs/benchmark.md, Prepared claims): gives
+# it prepared true and false claims and scores what it accepts and rejects.
+# Takes the same variables as bench, and only prints the estimate without
+# BENCH_BUDGET. BENCH_UPDATE_BASELINE=1 rewrites bench/pruv-baseline.json.
+bench-pruv:
+	SIFT_BENCH_PRUV=1 \
+	$(if $(BENCH_BUDGET),SIFT_BENCH_BUDGET_USD='$(BENCH_BUDGET)') \
+	$(if $(BENCH_TRIALS),SIFT_BENCH_TRIALS='$(BENCH_TRIALS)') \
+	$(if $(BENCH_FIXTURES),SIFT_BENCH_FIXTURES='$(BENCH_FIXTURES)') \
+	$(if $(BENCH_UPDATE_BASELINE),SIFT_BENCH_UPDATE_BASELINE='$(BENCH_UPDATE_BASELINE)') \
+	go test ./internal/bench -run TestBenchPruv -v -count=1 -timeout 6h
 
 # Rescore a benchmark results file (default: the baseline) with the current
 # keys and matching rules, offline and free: make bench-rescore RESULTS=<file>

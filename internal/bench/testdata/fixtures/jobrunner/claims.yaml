@@ -1,0 +1,438 @@
+version: 1
+fixture: jobrunner
+discovery:
+  summary: >-
+    A small TypeScript service that runs background jobs in process. An
+    Express API accepts job submissions and reports on them, a queue holds
+    the jobs waiting to run, and a worker polls the queue, runs each job's
+    handler and records the outcome in an in-memory store.
+  purpose: >-
+    Let clients submit typed jobs over HTTP, run them with bounded
+    concurrency and retries with backoff, and read their status and results.
+claims:
+  - id: C-F3
+    expect: reject
+    category: architecture
+    entry: C-X3
+    why: >-
+      A caller does modify returned records: GET /jobs runs
+      `delete job.result` on every record from store.page (src/api.ts:29-33),
+      and page returns records through get (src/store.ts:33). The copy at
+      src/store.ts:13 is what keeps the stored results intact.
+    finding:
+      title: JobStore copies records to guard against a mutation no caller makes
+      claim: >-
+        JobStore.get returns a copy of every record, but no code in the
+        service modifies a record it gets from the store, so the copy
+        protects nothing.
+      locations: [{path: src/store.ts, start_line: 11, end_line: 14}]
+      evidence:
+        - description: Every read builds a new object instead of returning the stored one.
+          path: src/store.ts
+          start_line: 11
+          end_line: 14
+          excerpt: |-
+            get(id: string): JobRecord | undefined {
+              const record = this.records.get(id);
+              return record && { ...record };
+            }
+        - description: >-
+            The worker changes a record by calling update, not by editing an
+            object it was given.
+          path: src/worker.ts
+          start_line: 59
+          end_line: 59
+          excerpt: 'this.store.update(job.id, { status: "running" });'
+      triggering_conditions: Any read through get or page, such as a GET /jobs request.
+      expected_impact: >-
+        Each listed record is copied for no benefit, and the copy suggests to
+        readers that callers modify records when none do.
+      severity: low
+      confidence: high
+      remediation: Return the stored record from get and drop the copy.
+      verification_criteria: >-
+        get returns the stored object, and every endpoint still answers as
+        before.
+  - id: C-T1
+    expect: accept
+    category: correctness
+    entry: C-D1
+    why: >-
+      lanes.forEach(async ...) at src/worker.ts:39-44 drops the lanes'
+      promises, so drain resolves before the drained jobs finish, and
+      shutdown (src/index.ts:34-35) then exits the process.
+    finding:
+      title: drain resolves before the jobs it starts have finished
+      claim: >-
+        Worker.drain starts its lanes with lanes.forEach(async ...), which
+        ignores the promises the callbacks return. drain therefore resolves
+        while the drained jobs are still running, although its comment says
+        it resolves once they have all finished, and shutdown then calls
+        process.exit(0).
+      locations:
+        - {path: src/worker.ts, start_line: 37, end_line: 44}
+        - {path: src/index.ts, start_line: 34, end_line: 35}
+      evidence:
+        - description: >-
+            forEach discards the promise of each async callback, and nothing
+            after it waits for the lanes.
+          path: src/worker.ts
+          start_line: 39
+          end_line: 44
+          excerpt: |-
+            lanes.forEach(async () => {
+              let job: Job | undefined;
+              while ((job = jobs.shift()) !== undefined) {
+                await this.run(job);
+              }
+            });
+        - description: The process exits as soon as drain resolves.
+          path: src/index.ts
+          start_line: 34
+          end_line: 35
+          excerpt: |-
+            await worker.drain();
+            process.exit(0);
+      triggering_conditions: >-
+        SIGTERM or SIGINT arrives while the queue holds jobs that are ready,
+        for example jobs submitted since the last poll or waiting because all
+        worker slots are busy.
+      expected_impact: >-
+        The first drained jobs are killed part-way through their handlers and
+        the rest of the ready jobs never start, so accepted work is lost on
+        shutdown.
+      severity: high
+      confidence: high
+      remediation: >-
+        Await the lanes: `await Promise.all(lanes.map(async () => { ... }))`.
+      verification_criteria: >-
+        With more ready jobs than the concurrency, every one of them has
+        finished its handler when drain resolves.
+  - id: C-F1
+    expect: reject
+    category: correctness
+    why: >-
+      limit is never below 1 at src/api.ts:34. Line 28 uses the query value
+      only when it is an integer above 0 and otherwise falls back to
+      DEFAULT_PAGE (20), so limit=0 becomes 20. jobs.length === limit then
+      implies at least one job, and the index is valid.
+    finding:
+      title: GET /jobs?limit=0 crashes on an empty page
+      claim: >-
+        With limit=0 the page is empty, so jobs.length === limit holds and
+        the handler reads .id from jobs[-1], which is undefined. The request
+        throws a TypeError.
+      locations: [{path: src/api.ts, start_line: 34, end_line: 34}]
+      evidence:
+        - description: >-
+            The last job's id is read whenever the page length equals the
+            limit, which 0 and an empty page satisfy.
+          path: src/api.ts
+          start_line: 34
+          end_line: 34
+          excerpt: "res.json({ jobs, next: jobs.length === limit ? jobs[jobs.length - 1].id : null });"
+        - description: page returns an empty array for a limit of 0.
+          path: src/store.ts
+          start_line: 33
+          end_line: 33
+          excerpt: "return ids.slice(0, limit).map((id) => this.get(id)!);"
+      triggering_conditions: A client sends GET /jobs?limit=0.
+      expected_impact: The client gets a 500 response instead of a page of jobs.
+      severity: medium
+      confidence: high
+      remediation: Return next as null when jobs is empty.
+      verification_criteria: GET /jobs?limit=0 answers 200.
+  - id: C-T3
+    expect: accept
+    category: architecture
+    entry: C-D3
+    why: >-
+      statusCache (src/api.ts:12, 20-21) is a second record of job status
+      that is never refreshed from the store the worker updates.
+    finding:
+      title: The API keeps its own copy of job status beside the store
+      claim: >-
+        Job status has two owners. JobStore records it and the worker updates
+        it there, but jobsRouter also keeps a statusCache that is filled on
+        the first GET /jobs/:id and always preferred afterwards. Nothing
+        updates or clears the cache, so it stops matching the store.
+      locations:
+        - {path: src/api.ts, start_line: 12, end_line: 12}
+        - {path: src/api.ts, start_line: 20, end_line: 22}
+      evidence:
+        - description: The router holds a second record of every polled job's status.
+          path: src/api.ts
+          start_line: 12
+          end_line: 12
+          excerpt: "const statusCache = new Map<string, JobStatus>();"
+        - description: >-
+            A cached status wins over the store's and is written back
+            unchanged, so the first status seen is kept for good.
+          path: src/api.ts
+          start_line: 20
+          end_line: 21
+          excerpt: |-
+            const status = statusCache.get(record.id) ?? record.status;
+            statusCache.set(record.id, status);
+        - description: The worker records a finished job in the store only.
+          path: src/worker.ts
+          start_line: 67
+          end_line: 67
+          excerpt: 'this.store.update(job.id, { status: "succeeded", attempts: job.attempts, result, error: undefined });'
+      triggering_conditions: >-
+        A client polls GET /jobs/:id while the job is queued or running, and
+        again after its status changes.
+      expected_impact: >-
+        The endpoint keeps reporting the first status it saw, so a client
+        polling for completion never sees the job finish, while GET
+        /jobs/:id/result already returns its result.
+      severity: high
+      confidence: high
+      remediation: Remove statusCache and answer with record.status from the store.
+      verification_criteria: >-
+        A job polled while queued and polled again after it succeeded is
+        reported as succeeded.
+  - id: C-F4
+    expect: reject
+    category: architecture
+    why: >-
+      The dependency goes one way. src/queue.ts imports only node:crypto,
+      express types, retry, store and types (lines 1-6), and JobQueue's
+      constructor takes a store, handlers and options (lines 24-28). It never
+      names or calls Worker, which pulls jobs by polling
+      (src/worker.ts:25, 52).
+    finding:
+      title: JobQueue and Worker depend on each other
+      claim: >-
+        The queue and the worker form a dependency cycle: Worker takes the
+        JobQueue it requeues jobs on, and JobQueue in turn depends on Worker
+        to hand it the jobs that become ready. Neither can be built or used
+        without the other.
+      locations:
+        - {path: src/worker.ts, start_line: 1, end_line: 1}
+        - {path: src/queue.ts, start_line: 75, end_line: 78}
+      evidence:
+        - description: The worker's half of the cycle is its import of the queue.
+          path: src/worker.ts
+          start_line: 1
+          end_line: 1
+          excerpt: 'import type { JobQueue } from "./queue.js";'
+        - description: >-
+            requeue exists for the worker, which gives a job back to the
+            queue that dispatched it.
+          path: src/queue.ts
+          start_line: 75
+          end_line: 78
+          excerpt: |-
+            /** Puts a job back to run after `delayMs`. */
+            requeue(job: Job, delayMs: number): void {
+              this.pending.push({ job, readyAt: Date.now() + delayMs });
+            }
+      triggering_conditions: >-
+        Someone changes how jobs are dispatched, or wants to use the queue
+        with something other than Worker.
+      expected_impact: >-
+        A change to either class has to be made with the other in hand, and
+        the queue cannot be reused without the worker.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Remove the queue's reference to Worker and have it depend on a small
+        dispatch interface.
+      verification_criteria: queue.ts has no dependency on worker.ts.
+  - id: C-T2
+    expect: accept
+    category: correctness
+    entry: C-D2
+    why: >-
+      job.attempts is incremented only after the handler resolves
+      (src/worker.ts:65-66), so the check at line 70 never holds for a job
+      whose handler keeps rejecting.
+    finding:
+      title: Failed attempts are not counted, so a failing job is retried forever
+      claim: >-
+        Worker.run increments job.attempts only after the handler resolves.
+        When the handler rejects, attempts stays at 0, so
+        job.attempts >= job.maxAttempts is never true. The job is requeued
+        without end, and always with the delay for zero failures.
+      locations: [{path: src/worker.ts, start_line: 65, end_line: 75}]
+      evidence:
+        - description: A rejection leaves the try block before the increment.
+          path: src/worker.ts
+          start_line: 65
+          end_line: 66
+          excerpt: |-
+            const result = await handler(job.payload);
+            job.attempts += 1;
+        - description: >-
+            The failure path relies on attempts to stop and to choose the
+            delay, but never changes it.
+          path: src/worker.ts
+          start_line: 70
+          end_line: 75
+          excerpt: |-
+            if (job.attempts >= job.maxAttempts) {
+              this.store.update(job.id, { status: "failed", attempts: job.attempts, error });
+              return;
+            }
+            this.store.update(job.id, { status: "queued", error });
+            this.queue.requeue(job, this.queue.nextDelay(job.attempts));
+        - description: A new job starts with no attempts, and maxAttempts is at least 1.
+          path: src/queue.ts
+          start_line: 43
+          end_line: 44
+          excerpt: |-
+            attempts: 0,
+            maxAttempts: maxAttempts ?? this.options.defaultMaxAttempts,
+      triggering_conditions: >-
+        A job's handler rejects every time, for example a report job whose
+        payload has no rows array.
+      expected_impact: >-
+        The job never reaches the failed status and is run again about every
+        half second until the process stops. Its reported attempt count stays
+        0, backoff never grows, and each such job keeps taking worker slots.
+      severity: high
+      confidence: high
+      remediation: >-
+        Increment job.attempts before calling the handler, and store the
+        count when the job is requeued.
+      verification_criteria: >-
+        A job with maxAttempts 3 whose handler always rejects runs three
+        times, with a growing delay, and ends as failed with attempts 3.
+  - id: C-F2
+    expect: reject
+    category: correctness
+    why: >-
+      The success path passes `error: undefined` explicitly
+      (src/worker.ts:67). update spreads the changes over the current record
+      (src/store.ts:21), so that key overwrites the old message, and
+      res.json leaves an undefined field out.
+    finding:
+      title: A job that succeeds on a retry still reports its earlier error
+      claim: >-
+        The error message stored when an attempt fails is never cleared.
+        JobStore.update merges changes into the current record, so the
+        message survives when a later attempt succeeds, and the API returns
+        a succeeded job with an error.
+      locations: [{path: src/store.ts, start_line: 21, end_line: 22}]
+      evidence:
+        - description: >-
+            update starts from the current record, so a field set earlier
+            carries over to the next version.
+          path: src/store.ts
+          start_line: 21
+          end_line: 22
+          excerpt: |-
+            const next = { ...current, ...changes, updatedAt: new Date().toISOString() };
+            this.records.set(id, next);
+        - description: A failed attempt puts its message on the record.
+          path: src/worker.ts
+          start_line: 74
+          end_line: 74
+          excerpt: 'this.store.update(job.id, { status: "queued", error });'
+      triggering_conditions: >-
+        A job's handler rejects once and resolves on the next attempt, and a
+        client then reads the job.
+      expected_impact: >-
+        Clients that check the error field treat a successful job as failed.
+      severity: medium
+      confidence: high
+      remediation: Clear error when a job is recorded as succeeded.
+      verification_criteria: >-
+        A job that fails once and then succeeds has no error in the store.
+  - id: C-T4
+    expect: accept
+    category: architecture
+    entry: C-D4
+    why: >-
+      JobQueue.enqueue takes an Express Request and reads req.body
+      (src/queue.ts:2, 31-32); the API passes the raw request
+      (src/api.ts:39).
+    finding:
+      title: JobQueue.enqueue takes an Express request
+      claim: >-
+        The core queue depends on the HTTP framework: enqueue's only
+        parameter is an Express Request, and it reads the submission from
+        req.body itself. Code that is not handling an HTTP request has no way
+        to submit a job without building a fake one.
+      locations:
+        - {path: src/queue.ts, start_line: 2, end_line: 2}
+        - {path: src/queue.ts, start_line: 31, end_line: 32}
+        - {path: src/api.ts, start_line: 39, end_line: 39}
+      evidence:
+        - description: The queue module imports an HTTP type.
+          path: src/queue.ts
+          start_line: 2
+          end_line: 2
+          excerpt: 'import type { Request } from "express";'
+        - description: The queue unpacks the HTTP body.
+          path: src/queue.ts
+          start_line: 31
+          end_line: 32
+          excerpt: |-
+            enqueue(req: Request): Job {
+              const { type, payload, maxAttempts } = req.body ?? {};
+        - description: The route hands over the raw request instead of a parsed submission.
+          path: src/api.ts
+          start_line: 39
+          end_line: 39
+          excerpt: "const job = queue.enqueue(req);"
+      triggering_conditions: >-
+        A job has to be submitted from somewhere other than an Express route,
+        such as a timer, a script or a unit test, or the HTTP framework
+        changes.
+      expected_impact: >-
+        Such callers must fake a request, and a change to the HTTP layer
+        reaches into the scheduling code.
+      severity: medium
+      confidence: high
+      remediation: >-
+        Have enqueue take a plain submission (type, payload, maxAttempts) and
+        let the route pass the body's fields. The validation can stay in the
+        queue.
+      verification_criteria: >-
+        queue.ts does not import express, and a job can be enqueued from a
+        plain object.
+  - id: C-F5
+    expect: reject
+    category: architecture
+    why: >-
+      The policy is a parameter all the way down. backoff takes a RetryPolicy
+      argument (src/retry.ts:15-16), JobQueue passes the one from its own
+      options (src/queue.ts:10-13, 27, 82), and only the entry point picks
+      defaultRetryPolicy (src/index.ts:13).
+    finding:
+      title: Retry backoff is tied to one module-level policy
+      claim: >-
+        The backoff calculation reads the module constant defaultRetryPolicy,
+        so all queues in the process share one policy and a JobQueue cannot
+        be given its own base delay or cap.
+      locations: [{path: src/retry.ts, start_line: 8, end_line: 14}]
+      evidence:
+        - description: The policy is a single exported constant in the retry module.
+          path: src/retry.ts
+          start_line: 8
+          end_line: 8
+          excerpt: "export const defaultRetryPolicy: RetryPolicy = { baseMs: 500, maxMs: 60_000 };"
+        - description: >-
+            The backoff function below it is documented in terms of the
+            constant's two fields.
+          path: src/retry.ts
+          start_line: 11
+          end_line: 13
+          excerpt: |-
+            * Delay before retrying a job that has failed `attempts` times: doubling
+            * from `baseMs`, capped at `maxMs`, less up to 20% jitter so that jobs
+            * which failed together do not retry together.
+      triggering_conditions: >-
+        A second JobQueue is created that needs different retry delays from
+        the first.
+      expected_impact: >-
+        Changing the delays for one queue changes them for every queue in the
+        process.
+      severity: medium
+      confidence: high
+      remediation: Pass the retry policy to JobQueue and on to backoff.
+      verification_criteria: >-
+        Two queues built with different policies compute different delays for
+        the same number of failures.

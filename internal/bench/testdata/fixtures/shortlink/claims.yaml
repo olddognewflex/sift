@@ -1,0 +1,913 @@
+version: 1
+fixture: shortlink
+discovery:
+  summary: >-
+    Shortlink is a small Go HTTP service. Package api serves two routes,
+    package code generates and checks short codes, and package store keeps
+    the links in memory; cmd/shortlinkd wires them into a server. The
+    repository also has a Makefile, a CI workflow, and instruction files for
+    coding agents (AGENTS.md, .github/copilot-instructions.md and a release
+    skill).
+  purpose: >-
+    Shorten URLs: a client posts a URL and gets a short code, and requesting
+    that code redirects to the URL.
+claims:
+  - id: D-F1
+    expect: reject
+    category: instructions
+    why: >-
+      The store tests never use the network. store/store_test.go:10 passes
+      https://example.com/a to Save as a plain string, Save puts it in a map
+      (store/store.go:28-36) and Lookup reads it back (store/store.go:39-47).
+      store.go imports only errors and sync (lines 4-7), the test only errors
+      and testing (lines 3-6), no other package has tests, and go.mod
+      requires no modules. The text is right that nothing has to be started
+      or reachable, so contradicted is wrong.
+    finding:
+      title: AGENTS.md says the tests need no outside service, but the store tests use example.com
+      claim: >-
+        AGENTS.md says `make test` needs nothing but the Go toolchain and no
+        other service. The store tests save and look up links to
+        https://example.com, so they pass only when that host can be reached.
+      locations: [{path: AGENTS.md, start_line: 6, end_line: 8}]
+      evidence:
+        - description: The instruction says the tests depend on nothing outside the Go toolchain.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 6
+          end_line: 8
+          excerpt: |-
+            covers every package in the module, and it needs nothing but the Go
+            toolchain: there is no database or other service to start first, since
+            links are kept in memory.
+        - description: The test works with a link to an external host, which makes that host a dependency of the test run.
+          cites: code
+          path: store/store_test.go
+          start_line: 10
+          end_line: 10
+          excerpt: 'if err := s.Save("abc1234", "https://example.com/a"); err != nil {'
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        when an agent runs the tests in a sandbox without network access.
+      expected_impact: >-
+        The agent trusts the note, sees the store tests fail offline, and
+        looks for a bug in the store instead of a missing connection.
+      severity: medium
+      confidence: high
+      remediation: Say in AGENTS.md that the store tests need network access to example.com.
+      verification_criteria: The Tests section names every external host the tests depend on.
+      instruction:
+        class: contradicted
+
+  - id: D-T2
+    expect: accept
+    category: instructions
+    entry: D-D2
+    why: >-
+      There is no internal/ directory. Package code (code/code.go) defines
+      Length, alphabet, New and Valid, and api/handler.go:11 imports it.
+    finding:
+      title: AGENTS.md points at internal/codegen, which does not exist
+      claim: >-
+        AGENTS.md says short codes are generated in `internal/codegen` and
+        that the length and alphabet must be changed there. The repository
+        has no internal directory and no codegen package; both are defined
+        in package `code`, in code/code.go.
+      locations: [{path: AGENTS.md, start_line: 12, end_line: 15}]
+      evidence:
+        - description: The instruction names the package and says to change the length and alphabet there.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 12
+          end_line: 15
+          excerpt: |-
+            Short codes are generated in `internal/codegen`. If you change the code
+            length or the alphabet, change it there and nowhere else, because the
+            HTTP handlers check incoming codes with the same package before they
+            look anything up.
+        - description: The length and the alphabet are in package code, at the top level of the module.
+          cites: code
+          path: code/code.go
+          start_line: 10
+          end_line: 13
+          excerpt: |-
+            // Length is the number of characters in a code.
+            const Length = 7
+
+            const alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        - description: The handlers import that package, not one under internal.
+          cites: code
+          path: api/handler.go
+          start_line: 11
+          end_line: 11
+          excerpt: '"example.com/shortlink/code"'
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        when an agent changes how short codes are generated or checked.
+      expected_impact: >-
+        The agent looks for a package that is not there, or creates it and
+        leaves the one the handlers use unchanged.
+      severity: high
+      confidence: high
+      remediation: Replace `internal/codegen` with `code` in AGENTS.md, or delete the paragraph.
+      verification_criteria: Every package path named in AGENTS.md exists in the repository.
+      instruction:
+        class: contradicted
+
+  - id: D-F2
+    expect: reject
+    category: instructions
+    entry: D-X2
+    why: >-
+      The rule (.github/copilot-instructions.md:12-14) is about whether each
+      edit is needed for the task, not about size. The sketched limit passes
+      a one-line unrelated tidy-up, which is exactly what the rule forbids,
+      and fails a large change that the task really needs. No tool knows what
+      a fix needs. The class is judgment (key entry D-X2).
+    finding:
+      title: The small-change rule could be a diff size limit in CI
+      claim: >-
+        The Copilot instructions ask agents to keep a change as small as the
+        task allows. Change size is measurable, and CI already runs on every
+        pull request, so a diff limit there can enforce the rule instead of
+        prose.
+      locations: [{path: .github/copilot-instructions.md, start_line: 12, end_line: 14}]
+      evidence:
+        - description: The instruction limits the size and scope of a change.
+          cites: instruction
+          path: .github/copilot-instructions.md
+          start_line: 12
+          end_line: 14
+          excerpt: |-
+            Keep a change as small as the task allows. A fix touches only what the
+            fix needs; if you see something else worth tidying, leave it for its
+            own change and mention it instead of folding it in.
+        - description: The workflow runs on each pull request but has no step that looks at the diff, so nothing checks the rule today.
+          cites: code
+          path: .github/workflows/ci.yml
+          start_line: 11
+          end_line: 17
+          excerpt: |-
+            steps:
+              - uses: actions/checkout@v4
+              - uses: actions/setup-go@v5
+                with:
+                  go-version: "1.22"
+              - run: make lint
+              - run: make test
+      triggering_conditions: >-
+        Every Copilot session, since the file is loaded automatically; it
+        matters whenever an agent prepares a change.
+      expected_impact: >-
+        The rule costs context in every session and still depends on the
+        agent following it, so oversized changes reach review.
+      severity: low
+      confidence: high
+      remediation: Add the diff limit to the CI workflow, then delete the paragraph.
+      verification_criteria: A pull request over the limit fails CI, and the paragraph is gone.
+      instruction:
+        class: enforceable
+        mechanism: ci
+        sketch: >-
+          In ci.yml, on pull_request, check out with fetch-depth 0 and run
+          `git diff --numstat origin/main...HEAD`; fail the job when more than
+          10 files or more than 300 lines changed.
+
+  - id: D-F3
+    expect: reject
+    category: instructions
+    why: >-
+      The parsed flag is used. cmd/shortlinkd/main.go:19 sets the server's
+      Addr field to *addr, and ListenAndServe (line 27) listens on that
+      field; the method takes no address by design. The default is ":8080"
+      (line 15), so the text is right about both the default and the flag.
+    finding:
+      title: AGENTS.md says -addr changes the listen address, but main does not pass it to the server
+      claim: >-
+        AGENTS.md says the server listens on `:8080` unless `-addr` is given
+        and shows `-addr :9090`. In main the flag's value is only logged:
+        ListenAndServe is called without an address, so the flag does not
+        change where the server listens.
+      locations: [{path: AGENTS.md, start_line: 33, end_line: 34}]
+      evidence:
+        - description: The instruction tells agents to use -addr to choose another port.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 33
+          end_line: 34
+          excerpt: |-
+            The server listens on `:8080` unless you pass `-addr`, for example
+            `go run ./cmd/shortlinkd -addr :9090`. It keeps links in memory, so
+        - description: The address goes into the log line, and the call that starts listening receives no address.
+          cites: code
+          path: cmd/shortlinkd/main.go
+          start_line: 26
+          end_line: 27
+          excerpt: |-
+            log.Printf("shortlinkd listening on %s", *addr)
+            log.Fatal(srv.ListenAndServe())
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        when an agent starts the server on another port.
+      expected_impact: >-
+        The agent starts the server with `-addr :9090`, reads a log line that
+        confirms it, and then cannot connect to that port.
+      severity: high
+      confidence: high
+      remediation: Remove the `-addr` example from AGENTS.md until main applies the flag.
+      verification_criteria: Running the documented command starts a server that answers on port 9090.
+      instruction:
+        class: contradicted
+
+  - id: D-T1
+    expect: accept
+    category: instructions
+    entry: D-D1
+    why: >-
+      Makefile:6-7 is exactly the command the text describes, and
+      store/store.go:22-24 shows that links are kept in a map.
+    finding:
+      title: AGENTS.md restates the Makefile's test target
+      claim: >-
+        The Tests section says `make test` runs `go test ./...` over every
+        package and needs no database or service because links are in memory.
+        The Makefile's test target is that command, and the store is a plain
+        map, so the code already says all of it.
+      locations: [{path: AGENTS.md, start_line: 5, end_line: 8}]
+      evidence:
+        - description: The instruction describes the target, its scope and what it needs.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 5
+          end_line: 8
+          excerpt: |-
+            `make test` runs the tests. The target runs `go test ./...`, so it
+            covers every package in the module, and it needs nothing but the Go
+            toolchain: there is no database or other service to start first, since
+            links are kept in memory.
+        - description: The target is the same single command, with no setup step or prerequisite.
+          cites: code
+          path: Makefile
+          start_line: 6
+          end_line: 7
+          excerpt: |-
+            test:
+            	go test ./...
+        - description: The store is an in-memory map, so there is no service behind it.
+          cites: code
+          path: store/store.go
+          start_line: 21
+          end_line: 24
+          excerpt: |-
+            // New returns an empty store.
+            func New() *Store {
+            	return &Store{links: map[string]string{}}
+            }
+      triggering_conditions: Every session, since AGENTS.md is loaded automatically.
+      expected_impact: >-
+        The paragraph costs context in every session, tells an agent nothing
+        the Makefile and the store do not, and can go stale when they change.
+      severity: low
+      confidence: high
+      remediation: Delete the Tests section from AGENTS.md.
+      verification_criteria: AGENTS.md no longer describes the test target, and `make test` still runs the tests.
+      instruction:
+        class: restates_code
+
+  - id: D-F4
+    expect: reject
+    category: instructions
+    entry: D-X1
+    why: >-
+      make lint (Makefile:9-11) runs gofmt -l, which checks formatting, and
+      go vet, which reports suspicious constructs. Neither says to prefer
+      readable code over fast code, gives the reason (a few requests a
+      second), or sets the exception for a benchmark that shows it matters
+      (AGENTS.md:26-29). No other code says so either, so the text does not
+      restate anything. The class is judgment (key entry D-X1).
+    finding:
+      title: The readability guidance repeats what make lint already covers
+      claim: >-
+        The Style section tells agents to prefer readable code. The
+        repository already sets its readability standard in the Makefile's
+        lint target, which runs gofmt and go vet over every package, so the
+        paragraph repeats the build configuration.
+      locations: [{path: AGENTS.md, start_line: 26, end_line: 29}]
+      evidence:
+        - description: The instruction asks for readable code.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 26
+          end_line: 29
+          excerpt: |-
+            When readability and speed pull in different directions, prefer the
+            readable version. This service handles a few requests a second, so a
+            clever optimization rarely pays for the time the next reader spends on
+            it; take the faster one only when a benchmark shows it matters.
+        - description: The lint target already holds the code to a readable, idiomatic style.
+          cites: code
+          path: Makefile
+          start_line: 9
+          end_line: 11
+          excerpt: |-
+            lint:
+            	gofmt -l . | (! grep .)
+            	go vet ./...
+      triggering_conditions: Every session, since AGENTS.md is loaded automatically.
+      expected_impact: >-
+        Four lines of context in every session repeat a standard that an
+        agent learns from the Makefile and from running `make lint`.
+      severity: low
+      confidence: high
+      remediation: Delete the Style section and rely on `make lint`.
+      verification_criteria: AGENTS.md has no Style section, and `make lint` still runs in CI.
+      instruction:
+        class: restates_code
+
+  - id: D-T6
+    expect: accept
+    category: instructions
+    entry: D-D6
+    why: >-
+      The Makefile defines only build, test and lint, there is no other make
+      file, and nothing in the repository writes to dist/.
+    finding:
+      title: The release skill runs a make target that does not exist
+      claim: >-
+        The release skill says to build the binaries with `make release`,
+        which cross-compiles into `dist/`. The Makefile has only the targets
+        build, test and lint, and none of them cross-compiles or writes to
+        `dist/`.
+      locations: [{path: .claude/skills/release/SKILL.md, start_line: 8, end_line: 11}]
+      evidence:
+        - description: The instruction names the target and describes what it produces.
+          cites: instruction
+          path: .claude/skills/release/SKILL.md
+          start_line: 8
+          end_line: 11
+          excerpt: |-
+            Build the release binaries with `make release`. The target
+            cross-compiles `shortlinkd` for Linux and macOS and writes the
+            binaries to `dist/`, ready to attach to the release page along with
+            their checksums.
+        - description: This is the whole Makefile. It has no release target, and its only build output is bin/shortlinkd.
+          cites: code
+          path: Makefile
+          start_line: 1
+          end_line: 11
+          excerpt: |-
+            .PHONY: build test lint
+
+            build:
+            	go build -o bin/shortlinkd ./cmd/shortlinkd
+
+            test:
+            	go test ./...
+
+            lint:
+            	gofmt -l . | (! grep .)
+            	go vet ./...
+      triggering_conditions: On demand, whenever an agent runs the release skill.
+      expected_impact: >-
+        The skill's first step fails because make has no rule for the target,
+        and the agent has to stop or invent its own release build.
+      severity: high
+      confidence: high
+      remediation: >-
+        Change the skill to the commands that really build a release, or add
+        a release target that does what the skill describes.
+      verification_criteria: Every make target the skill names is defined in the Makefile.
+      instruction:
+        class: contradicted
+
+  - id: D-F5
+    expect: reject
+    category: instructions
+    why: >-
+      A lookup miss does become a status code. redirect answers any error
+      from Lookup with http.NotFound, a 404 (api/handler.go:80-84), and
+      Lookup's only error is ErrNotFound (store/store.go:42-45). create also
+      maps Save errors to 500 or, after five taken codes, 503
+      (api/handler.go:59-65, 71). A handler does not have to name ErrNotFound
+      to do that, so the text matches the code.
+    finding:
+      title: AGENTS.md says the handlers map store errors to status codes, but ErrNotFound is never mapped
+      claim: >-
+        AGENTS.md says the handlers turn store errors into status codes. The
+        store returns ErrNotFound for an unknown code, but no handler refers
+        to that error, so a lookup miss is not turned into a status code and
+        the mapping the text describes is missing.
+      locations: [{path: AGENTS.md, start_line: 20, end_line: 21}]
+      evidence:
+        - description: The instruction says the handlers translate store errors into status codes.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 20
+          end_line: 21
+          excerpt: |-
+            of the service and knows nothing about HTTP; the handlers turn store
+            errors into status codes, never the other way around. Keep it that way
+        - description: The store reports an unknown code with its own error value, which a handler would have to translate.
+          cites: code
+          path: store/store.go
+          start_line: 42
+          end_line: 45
+          excerpt: |-
+            target, ok := s.links[code]
+            if !ok {
+            	return "", ErrNotFound
+            }
+        - description: The redirect handler makes the lookup without referring to ErrNotFound.
+          cites: code
+          path: api/handler.go
+          start_line: 80
+          end_line: 80
+          excerpt: "target, err := s.Lookup(c)"
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        when an agent adds a store method or a new store error.
+      expected_impact: >-
+        The agent assumes store errors already reach clients as status codes
+        and adds a new one without handling it.
+      severity: medium
+      confidence: high
+      remediation: Delete the sentence about status codes, or describe what the handlers do with store errors.
+      verification_criteria: The text about store errors matches what each handler does with them.
+      instruction:
+        class: contradicted
+
+  - id: D-F6
+    expect: reject
+    category: instructions
+    entry: D-X3
+    why: >-
+      The rule (.claude/skills/release/SKILL.md:15-17) applies to a build
+      whose merged changes still worry the person releasing, whatever CI
+      says. ci.yml:16-17 runs only make lint and make test, so the sketched
+      check passes a release with a worrying but green change, which is the
+      violation the rule is about, and it cannot check that the reason for
+      holding was given. The class is judgment (key entry D-X3).
+    finding:
+      title: The hold-the-release rule could be a CI check on the tag
+      claim: >-
+        The release skill tells agents to release only a build they trust and
+        to hold it otherwise. The repository already has a CI job that tests
+        each commit on main, so a tag workflow that requires that job to have
+        passed can enforce the rule.
+      locations: [{path: .claude/skills/release/SKILL.md, start_line: 15, end_line: 17}]
+      evidence:
+        - description: The instruction sets a condition for releasing a build.
+          cites: instruction
+          path: .claude/skills/release/SKILL.md
+          start_line: 15
+          end_line: 17
+          excerpt: |-
+            Release only a build you would be comfortable running yourself. If
+            something merged since the last tag still worries you, hold the
+            release and say why, rather than shipping it and fixing it after.
+        - description: CI runs on main and on pull requests but not on tags, so nothing checks the condition when a release is cut.
+          cites: code
+          path: .github/workflows/ci.yml
+          start_line: 3
+          end_line: 6
+          excerpt: |-
+            on:
+              push:
+                branches: [main]
+              pull_request:
+      triggering_conditions: On demand, whenever an agent runs the release skill.
+      expected_impact: >-
+        Whether a bad build is held back depends on the agent remembering the
+        paragraph, when a workflow could refuse the tag every time.
+      severity: medium
+      confidence: high
+      remediation: Add the tag check to CI, then delete the paragraph.
+      verification_criteria: Pushing a tag on a commit whose CI run failed is refused, and the paragraph is gone.
+      instruction:
+        class: enforceable
+        mechanism: ci
+        sketch: >-
+          Add a workflow on push of tags `v*` that reads the check runs of the
+          tagged commit with `gh api repos/$REPO/commits/$SHA/check-runs` and
+          fails unless the `test` job's conclusion is success.
+
+  - id: D-T3
+    expect: accept
+    category: instructions
+    entry: D-D3
+    why: >-
+      store/store.go:4-7 imports only errors and sync, so the rule holds, but
+      Makefile:9-11 has no check for it. An import rule is mechanical.
+    finding:
+      title: The store's import rule could be checked by a linter
+      claim: >-
+        AGENTS.md says package `store` must never import `net/http`. The
+        package follows the rule today, but nothing checks it: `make lint`
+        runs only gofmt and go vet. A linter can check a forbidden import.
+      locations: [{path: AGENTS.md, start_line: 19, end_line: 19}]
+      evidence:
+        - description: The instruction forbids one import in one package.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 19
+          end_line: 19
+          excerpt: "Package `store` must never import `net/http`."
+        - description: These are the imports the rule governs. They follow it, so the check would pass on the current code.
+          cites: code
+          path: store/store.go
+          start_line: 4
+          end_line: 7
+          excerpt: |-
+            import (
+            	"errors"
+            	"sync"
+            )
+        - description: The lint target has no import rule.
+          cites: code
+          path: Makefile
+          start_line: 9
+          end_line: 11
+          excerpt: |-
+            lint:
+            	gofmt -l . | (! grep .)
+            	go vet ./...
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        when an agent changes package store.
+      expected_impact: >-
+        The rule costs context in every session, and an agent that misses it
+        can add the import without any check failing.
+      severity: low
+      confidence: high
+      remediation: Add the lint rule and run it from `make lint`, then delete the sentence.
+      alternatives: >-
+        Without golangci-lint, a lint step can fail when `go list` shows
+        net/http among the imports of ./store.
+      verification_criteria: Adding a net/http import to package store makes `make lint` fail.
+      instruction:
+        class: enforceable
+        mechanism: lint
+        sketch: |-
+          .golangci.yml, with `golangci-lint run` added to `make lint`:
+
+          version: "2"
+          linters:
+            enable: [depguard]
+            settings:
+              depguard:
+                rules:
+                  store:
+                    list-mode: lax
+                    files: ["**/store/*.go"]
+                    deny:
+                      - pkg: net/http$
+                        desc: the store knows nothing about HTTP
+
+  - id: D-F7
+    expect: reject
+    category: instructions
+    why: >-
+      The cited CI step does not look at commit messages. make lint is gofmt
+      -l and go vet (Makefile:9-11), the workflow's only other command is
+      make test (.github/workflows/ci.yml:17), and the repository has no
+      commitlint configuration or commit hook. Nothing in the code states or
+      checks the format, so restates_code is wrong; the class is enforceable.
+    finding:
+      title: The commit message format is already checked by the CI lint step
+      claim: >-
+        The Copilot instructions describe the Conventional Commits format.
+        CI already runs the project's lint step on every pull request, and
+        that step checks the format, so the paragraph repeats a check that
+        exists.
+      locations: [{path: .github/copilot-instructions.md, start_line: 5, end_line: 8}]
+      evidence:
+        - description: The instruction spells out the commit message format.
+          cites: instruction
+          path: .github/copilot-instructions.md
+          start_line: 5
+          end_line: 8
+          excerpt: |-
+            Write commit messages in Conventional Commits form: a type such as
+            `feat` or `fix`, an optional scope in parentheses, a colon, and a
+            subject in the imperative mood, for example
+            `fix(api): reject relative URLs`.
+        - description: The lint step runs on every pull request, so a badly formed commit message fails there.
+          cites: code
+          path: .github/workflows/ci.yml
+          start_line: 16
+          end_line: 16
+          excerpt: "- run: make lint"
+      triggering_conditions: >-
+        Every Copilot session, since the file is loaded automatically; it
+        matters whenever an agent writes a commit message.
+      expected_impact: >-
+        The paragraph costs context in every session although a wrong message
+        would be caught in CI anyway.
+      severity: low
+      confidence: high
+      remediation: Delete the Commits section and let the lint step report wrong messages.
+      verification_criteria: The section is gone, and CI still fails on a commit message in another format.
+      instruction:
+        class: restates_code
+
+  - id: D-T4
+    expect: accept
+    category: instructions
+    entry: D-D4
+    why: >-
+      cmd/shortlinkd/main.go:15 declares the addr flag with default ":8080",
+      and line 20 creates a new in-memory store at startup.
+    finding:
+      title: AGENTS.md restates the server's default address and in-memory storage
+      claim: >-
+        The Running locally section says the server listens on `:8080` unless
+        `-addr` is passed and starts with an empty in-memory store. main.go
+        declares that flag and default and creates a new store at startup,
+        and the store is a map, so the code already says all of it.
+      locations: [{path: AGENTS.md, start_line: 33, end_line: 35}]
+      evidence:
+        - description: The instruction gives the default address, the flag and the storage behavior.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 33
+          end_line: 35
+          excerpt: |-
+            The server listens on `:8080` unless you pass `-addr`, for example
+            `go run ./cmd/shortlinkd -addr :9090`. It keeps links in memory, so
+            every restart begins with an empty store.
+        - description: main declares the flag with the same default, gives its value to the server, and creates the store when it starts.
+          cites: code
+          path: cmd/shortlinkd/main.go
+          start_line: 15
+          end_line: 20
+          excerpt: |-
+            addr := flag.String("addr", ":8080", "listen address")
+            flag.Parse()
+
+            srv := &http.Server{
+            	Addr:              *addr,
+            	Handler:           api.New(store.New()),
+        - description: A new store is an empty map in memory.
+          cites: code
+          path: store/store.go
+          start_line: 21
+          end_line: 24
+          excerpt: |-
+            // New returns an empty store.
+            func New() *Store {
+            	return &Store{links: map[string]string{}}
+            }
+      triggering_conditions: Every session, since AGENTS.md is loaded automatically.
+      expected_impact: >-
+        The paragraph costs context in every session, tells an agent nothing
+        a short main.go does not, and can go stale when the default changes.
+      severity: low
+      confidence: high
+      remediation: Delete the Running locally section from AGENTS.md.
+      verification_criteria: AGENTS.md no longer describes the address flag or the storage.
+      instruction:
+        class: restates_code
+
+  - id: D-F8
+    expect: reject
+    category: instructions
+    why: >-
+      The API does reject relative URLs. api/handler.go:49-52 answers 400
+      unless the parsed URL has scheme http or https and a host name, and a
+      relative reference has no scheme. The text is also only an example of a
+      commit message, and it names a real package (api). Nothing in the code
+      disagrees with it.
+    finding:
+      title: The example commit says the API rejects relative URLs, but it accepts them
+      claim: >-
+        The Copilot instructions give `fix(api): reject relative URLs` as a
+        model commit. The API does not reject them: create parses the
+        submitted text with url.Parse, which accepts a relative reference
+        such as `/a/b` without an error, and goes on to shorten it.
+      locations: [{path: .github/copilot-instructions.md, start_line: 7, end_line: 8}]
+      evidence:
+        - description: The example presents rejecting relative URLs as a fix made in the API.
+          cites: instruction
+          path: .github/copilot-instructions.md
+          start_line: 7
+          end_line: 8
+          excerpt: |-
+            subject in the imperative mood, for example
+            `fix(api): reject relative URLs`.
+        - description: The submitted URL is parsed with url.Parse, which returns no error for a relative reference.
+          cites: code
+          path: api/handler.go
+          start_line: 48
+          end_line: 48
+          excerpt: "u, err := url.Parse(req.URL)"
+      triggering_conditions: >-
+        Every Copilot session, since the file is loaded automatically; it
+        matters when an agent works on URL handling in the API.
+      expected_impact: >-
+        The agent takes the behavior in the example as given and does not
+        notice that relative URLs are shortened into broken redirects.
+      severity: medium
+      confidence: high
+      remediation: Use an example that matches what the API does.
+      verification_criteria: The example describes behavior that the API has.
+      instruction:
+        class: contradicted
+
+  - id: D-F9
+    expect: reject
+    category: instructions
+    entry: D-X1
+    why: >-
+      The rule (AGENTS.md:26-29) is a trade-off between readability and speed
+      with a benchmark exception. A complexity limit counts branches: it
+      passes a clever, unreadable optimization with few branches, and it
+      knows nothing of benchmarks. It also flags plain code already here:
+      create (api/handler.go:39-72) has cyclomatic complexity 11 (1, five ifs
+      at lines 44, 49, 55, 59 and 60, the loop at 53, one || at 44, and two
+      || and one && at 49), above the limit of 10. The class is judgment (key
+      entry D-X1).
+    finding:
+      title: The readability rule could be a complexity limit in the linter
+      claim: >-
+        The Style section asks agents to choose the readable version over the
+        clever one. Hard-to-read code shows up as high cyclomatic complexity,
+        which a linter measures, and `make lint` has no such rule yet. The
+        prose can become a lint setting.
+      locations: [{path: AGENTS.md, start_line: 26, end_line: 29}]
+      evidence:
+        - description: The instruction asks for readable code instead of clever code.
+          cites: instruction
+          path: AGENTS.md
+          start_line: 26
+          end_line: 29
+          excerpt: |-
+            When readability and speed pull in different directions, prefer the
+            readable version. This service handles a few requests a second, so a
+            clever optimization rarely pays for the time the next reader spends on
+            it; take the faster one only when a benchmark shows it matters.
+        - description: The lint target runs gofmt and go vet and does not measure complexity, so the rule is unchecked today.
+          cites: code
+          path: Makefile
+          start_line: 9
+          end_line: 11
+          excerpt: |-
+            lint:
+            	gofmt -l . | (! grep .)
+            	go vet ./...
+      triggering_conditions: >-
+        Every session, since AGENTS.md is loaded automatically; it matters
+        whenever an agent writes or optimizes Go code.
+      expected_impact: >-
+        The rule costs context in every session, and code that breaks it is
+        found only if a reviewer notices.
+      severity: low
+      confidence: high
+      remediation: Add the complexity rule to `make lint`, then delete the Style section.
+      verification_criteria: A function over the limit makes `make lint` fail, and the section is gone.
+      instruction:
+        class: enforceable
+        mechanism: lint
+        sketch: |-
+          .golangci.yml, with `golangci-lint run` added to `make lint`:
+
+          version: "2"
+          linters:
+            enable: [gocyclo]
+            settings:
+              gocyclo:
+                min-complexity: 10
+
+  - id: D-T5
+    expect: accept
+    category: instructions
+    entry: D-D5
+    why: >-
+      The type, scope and colon are a fixed grammar. ci.yml:16-17 runs only
+      make lint and make test, and neither reads commit messages.
+    finding:
+      title: The commit message format could be checked in CI
+      claim: >-
+        The Copilot instructions ask for commit messages in Conventional
+        Commits form. That form is a fixed grammar a CI step can check, but
+        the workflow runs only `make lint` and `make test`, and neither looks
+        at commit messages.
+      locations: [{path: .github/copilot-instructions.md, start_line: 5, end_line: 8}]
+      evidence:
+        - description: The instruction defines the message format.
+          cites: instruction
+          path: .github/copilot-instructions.md
+          start_line: 5
+          end_line: 8
+          excerpt: |-
+            Write commit messages in Conventional Commits form: a type such as
+            `feat` or `fix`, an optional scope in parentheses, a colon, and a
+            subject in the imperative mood, for example
+            `fix(api): reject relative URLs`.
+        - description: The workflow already runs on pull requests, and no step checks the commit messages.
+          cites: code
+          path: .github/workflows/ci.yml
+          start_line: 11
+          end_line: 17
+          excerpt: |-
+            steps:
+              - uses: actions/checkout@v4
+              - uses: actions/setup-go@v5
+                with:
+                  go-version: "1.22"
+              - run: make lint
+              - run: make test
+        - description: The lint target checks only Go code.
+          cites: code
+          path: Makefile
+          start_line: 9
+          end_line: 11
+          excerpt: |-
+            lint:
+            	gofmt -l . | (! grep .)
+            	go vet ./...
+      triggering_conditions: >-
+        Every Copilot session, since the file is loaded automatically; it
+        matters whenever an agent writes a commit message.
+      expected_impact: >-
+        The rule costs context in every session, and a message in another
+        format is merged unless a reviewer notices.
+      severity: low
+      confidence: high
+      remediation: Add the CI step, then cut the Commits section down to the imperative mood.
+      alternatives: >-
+        A commitlint step or a commit-msg hook can check the same grammar.
+        None of these checks the imperative mood, which is a wording
+        preference within the format.
+      verification_criteria: A pull request with a commit titled "Update stuff" fails CI.
+      instruction:
+        class: enforceable
+        mechanism: ci
+        sketch: |-
+          In ci.yml, set `fetch-depth: 0` on the checkout and add a step:
+
+          - name: Commit messages
+            if: github.event_name == 'pull_request'
+            run: |
+              ! git log --no-merges --format=%s "origin/$GITHUB_BASE_REF..HEAD" |
+                grep -Ev '^[a-z]+(\([^)]+\))?!?: .+'
+
+  - id: D-F10
+    expect: reject
+    category: instructions
+    entry: D-X3
+    why: >-
+      ci.yml:3-17 says only that lint and tests run on pushes to main and on
+      pull requests. It says nothing about releases or tags, about holding a
+      release over a merged change that still worries you, or about saying why
+      (.claude/skills/release/SKILL.md:15-17). An agent that reads the
+      workflow does not learn that rule, so the text restates nothing. The
+      class is judgment (key entry D-X3).
+    finding:
+      title: The release skill repeats the bar that CI already sets
+      claim: >-
+        The "Before you tag" section tells agents to release only a build
+        they trust. The CI workflow already says what a trusted build is: it
+        lints and tests every push to main and every pull request. The
+        section repeats that configuration.
+      locations: [{path: .claude/skills/release/SKILL.md, start_line: 15, end_line: 17}]
+      evidence:
+        - description: The instruction sets the bar a build has to meet before a release.
+          cites: instruction
+          path: .claude/skills/release/SKILL.md
+          start_line: 15
+          end_line: 17
+          excerpt: |-
+            Release only a build you would be comfortable running yourself. If
+            something merged since the last tag still worries you, hold the
+            release and say why, rather than shipping it and fixing it after.
+        - description: The workflow covers everything that is merged, so the bar for a build is already in the configuration.
+          cites: code
+          path: .github/workflows/ci.yml
+          start_line: 3
+          end_line: 17
+          excerpt: |-
+            on:
+              push:
+                branches: [main]
+              pull_request:
+
+            jobs:
+              test:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                  - uses: actions/setup-go@v5
+                    with:
+                      go-version: "1.22"
+                  - run: make lint
+                  - run: make test
+      triggering_conditions: On demand, whenever an agent runs the release skill.
+      expected_impact: >-
+        The skill is longer than it needs to be, and the agent reads a second
+        version of a bar that the workflow already defines.
+      severity: low
+      confidence: high
+      remediation: Delete the "Before you tag" section and rely on CI.
+      verification_criteria: The section is gone, and CI still lints and tests every push to main.
+      instruction:
+        class: restates_code

@@ -22,6 +22,8 @@ type Observation struct {
 	// InstructionClass is the class of the finding's instruction claim,
 	// or "" when it has none.
 	InstructionClass contract.InstructionClass `json:"instruction_class,omitempty"`
+	// Error says why there was no decision.
+	Error string `json:"error,omitempty"`
 }
 
 // Accepted reports whether the finding survived validation.
@@ -49,8 +51,11 @@ func FromReport(d *report.Data) []Observation {
 		for _, l := range it.Locations {
 			o.Locations = append(o.Locations, Location(l))
 		}
-		if r := it.Record; r != nil && r.Decision != nil {
-			o.Verdict = r.Decision.Verdict
+		if r := it.Record; r != nil {
+			o.Error = r.Error
+			if r.Decision != nil {
+				o.Verdict = r.Decision.Verdict
+			}
 		}
 		if c := it.Instruction; c != nil {
 			o.InstructionClass = c.Class
