@@ -1,13 +1,13 @@
 {
   "bench_version": 1,
-  "created_at": "2026-12-03T01:18:14.894721Z",
+  "created_at": "2026-12-30T18:41:05.50975Z",
   "sift": {
-    "commit": "98244830d490315c5a05719954475b7dd97461d5",
+    "commit": "c21c97dafc5f867567b90fa2100d8aa51f251a57",
     "dirty": false
   },
   "harness": {
     "name": "claude-code",
-    "version": "2.1.335",
+    "version": "2.1.358",
     "model": "sonnet"
   },
   "agents": {
@@ -23,20 +23,30 @@
       "version": "1",
       "sha256": "7a6e6c92c17e0d9cb1a9316b343c6b9154dadfab580dade022f249c96142982d"
     },
+    "instructions": {
+      "version": "1",
+      "sha256": "59a1eeb4e0cbbfbbeb1cc347a5b74134822f909bf823052df93779907d293d48"
+    },
     "pruv": {
-      "version": "2",
-      "sha256": "fc83e3f5a3eb03117b66673d5580630b07545b05396babb58714750fbdf4b212"
+      "version": "4",
+      "sha256": "de6a1b17890197e27c5c7d0242515e36f2d66dcdb4674824c51339e0e34da428"
+    },
+    "testing": {
+      "version": "1",
+      "sha256": "72aa73f41991c3e3489906313ec3dc3877c4fa6e21818007c09fcd37a03784e3"
     }
   },
   "config": {
     "reviewers": [
       "architecture",
-      "correctness"
+      "correctness",
+      "instructions",
+      "testing"
     ],
     "max_findings_per_reviewer": 8
   },
   "matching": {
-    "rules": "match/v1",
+    "rules": "match/v2",
     "line_tolerance": 3,
     "max_location_span": 60
   },
@@ -45,28 +55,28 @@
     "estimate": {
       "kind": "total",
       "model": "files_x_reviewers_plus_pruv/v1",
-      "files": 31,
-      "reviewers": 6,
-      "pruv_calls_low": 24,
-      "pruv_calls_high": 48,
+      "files": 57,
+      "reviewers": 12,
+      "pruv_calls_low": 48,
+      "pruv_calls_high": 96,
       "rates": {
         "discovery_usd": 0.5,
         "file_review_usd": 0.02,
         "pruv_call_usd": 0.3
       },
       "harness_enforces_budget": true,
-      "discovery_usd": 1.5,
-      "reviewers_usd": 1.24,
-      "pruv_low_usd": 7.2,
-      "pruv_high_usd": 14.4,
-      "low_usd": 9.94,
-      "high_usd": 17.14
+      "discovery_usd": 2.5,
+      "reviewers_usd": 2.8,
+      "pruv_low_usd": 14.4,
+      "pruv_high_usd": 28.8,
+      "low_usd": 19.7,
+      "high_usd": 34.1
     },
-    "budget_usd": 26,
-    "actual_usd": 1.017765,
-    "charged_usd": 1.017765,
-    "executions": 27,
-    "reported_executions": 27,
+    "budget_usd": 52,
+    "actual_usd": 4.181662,
+    "charged_usd": 4.181662,
+    "executions": 68,
+    "reported_executions": 68,
     "capped_executions": 0,
     "refused_executions": 0
   },
@@ -74,34 +84,34 @@
     {
       "name": "invoicer",
       "source_digest": "sha256:edfdfcaf5c58139250ef17eac86543cbb34393519031987a6400de7ce5c8d1ba",
-      "key_digest": "sha256:28db566951966482aa649679deea6bf60ede790b1dfec55212fe1b6b8c97d98a",
+      "key_digest": "sha256:98d786d9fbb6863b4c45ceb2cd01c67645154e0c10b5852b51ad13bbbf0bbfea",
       "runs": [
         {
           "trial": 1,
-          "run_id": "20261203T011815Z-a1f6f6",
-          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "run_id": "20261230T184105Z-82f69f",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261230T184103Z",
           "status": "completed",
           "complete": true,
           "approval": "within_budget",
-          "actual_usd": 0.480876,
-          "charged_usd": 0.480876,
-          "executions": 11,
+          "actual_usd": 0.931844,
+          "charged_usd": 0.931844,
+          "executions": 15,
           "observations": [
             {
               "id": "ARCH-001",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "Money modeled as float across persistence, domain and reports",
+              "title": "Invoices built without `lines` share one list, so CSV import mixes lines between invoices",
               "locations": [
                 {
                   "path": "invoicer/models.py",
-                  "start_line": 65,
-                  "end_line": 69
+                  "start_line": 32,
+                  "end_line": 49
                 },
                 {
-                  "path": "invoicer/repository.py",
-                  "start_line": 16,
-                  "end_line": 23
+                  "path": "invoicer/cli.py",
+                  "start_line": 39,
+                  "end_line": 50
                 }
               ],
               "state": "confirmed",
@@ -111,32 +121,42 @@
               "id": "ARCH-002",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "CLI reaches into repository's private connection; reports contain raw SQL",
+              "title": "Money is binary float end to end, and paid status depends on exact float equality",
               "locations": [
                 {
-                  "path": "invoicer/cli.py",
-                  "start_line": 89,
-                  "end_line": 92
+                  "path": "invoicer/models.py",
+                  "start_line": 51,
+                  "end_line": 69
                 },
                 {
-                  "path": "invoicer/reports.py",
-                  "start_line": 52,
-                  "end_line": 60
+                  "path": "invoicer/repository.py",
+                  "start_line": 16,
+                  "end_line": 23
+                },
+                {
+                  "path": "invoicer/tax.py",
+                  "start_line": 32,
+                  "end_line": 34
                 }
               ],
-              "state": "supported_risk",
+              "state": "confirmed",
               "verdict": "accept"
             },
             {
               "id": "ARCH-003",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "Import workflow embedded in CLI handler and not atomic",
+              "title": "Tax on existing invoices is recomputed from the current rate table",
               "locations": [
                 {
-                  "path": "invoicer/cli.py",
-                  "start_line": 36,
-                  "end_line": 52
+                  "path": "invoicer/tax.py",
+                  "start_line": 10,
+                  "end_line": 34
+                },
+                {
+                  "path": "invoicer/repository.py",
+                  "start_line": 11,
+                  "end_line": 17
                 }
               ],
               "state": "supported_risk",
@@ -146,32 +166,57 @@
               "id": "ARCH-004",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "Invoice aggregate shares a mutable default list",
+              "title": "The transaction boundary is per invoice, so a failed import leaves a partial batch that blocks retry",
               "locations": [
                 {
-                  "path": "invoicer/models.py",
-                  "start_line": 32,
-                  "end_line": 49
+                  "path": "invoicer/cli.py",
+                  "start_line": 45,
+                  "end_line": 50
+                },
+                {
+                  "path": "invoicer/repository.py",
+                  "start_line": 42,
+                  "end_line": 55
                 }
               ],
-              "state": "confirmed",
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-005",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "`top_customers` queries the repository's tables directly from the reporting module",
+              "locations": [
+                {
+                  "path": "invoicer/reports.py",
+                  "start_line": 52,
+                  "end_line": 60
+                },
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 89,
+                  "end_line": 92
+                }
+              ],
+              "state": "supported_risk",
               "verdict": "accept"
             },
             {
               "id": "CORR-001",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "Shared mutable default lines=[] makes all imported invoices share one line list",
+              "title": "CSV import gives every invoice the lines of all invoices (shared mutable default list)",
               "locations": [
                 {
                   "path": "invoicer/models.py",
-                  "start_line": 38,
+                  "start_line": 32,
                   "end_line": 49
                 },
                 {
                   "path": "invoicer/cli.py",
-                  "start_line": 43,
-                  "end_line": 50
+                  "start_line": 41,
+                  "end_line": 44
                 }
               ],
               "state": "confirmed",
@@ -181,12 +226,17 @@
               "id": "CORR-002",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "is_paid uses exact float equality and ignores overpayment",
+              "title": "Paid status uses exact float equality, so settled or overpaid invoices are reported unpaid",
               "locations": [
                 {
                   "path": "invoicer/models.py",
                   "start_line": 60,
                   "end_line": 69
+                },
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 60,
+                  "end_line": 63
                 }
               ],
               "state": "confirmed",
@@ -196,17 +246,17 @@
               "id": "CORR-003",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "summarize raises ZeroDivisionError for an empty invoice list",
+              "title": "summary crashes with ZeroDivisionError when there are no invoices",
               "locations": [
                 {
                   "path": "invoicer/reports.py",
-                  "start_line": 28,
+                  "start_line": 31,
                   "end_line": 37
                 },
                 {
                   "path": "invoicer/cli.py",
-                  "start_line": 67,
-                  "end_line": 73
+                  "start_line": 68,
+                  "end_line": 72
                 }
               ],
               "state": "confirmed",
@@ -216,15 +266,70 @@
               "id": "CORR-004",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "Import is not atomic across invoices and fails with raw tracebacks on bad rows",
+              "title": "A failure partway through import leaves a partial import that cannot be re-run",
               "locations": [
                 {
                   "path": "invoicer/cli.py",
-                  "start_line": 36,
-                  "end_line": 52
+                  "start_line": 45,
+                  "end_line": 50
+                },
+                {
+                  "path": "invoicer/repository.py",
+                  "start_line": 42,
+                  "end_line": 55
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-005",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Conflicting customer, date or region on rows sharing an invoice number are silently discarded",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 39,
+                  "end_line": 44
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-006",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Concurrent pay commands can lose a payment",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 56,
+                  "end_line": 61
+                },
+                {
+                  "path": "invoicer/repository.py",
+                  "start_line": 44,
+                  "end_line": 50
                 }
               ],
               "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-007",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Import fails on CSV files that start with a UTF-8 byte order mark",
+              "locations": [
+                {
+                  "path": "invoicer/cli.py",
+                  "start_line": 38,
+                  "end_line": 40
+                }
+              ],
+              "state": "confirmed",
               "verdict": "accept"
             }
           ]
@@ -234,79 +339,24 @@
     {
       "name": "jobrunner",
       "source_digest": "sha256:ffb89d51a04b4c9d275503ba75fd6140db435f6e1de6d8e9be0dff2f7ff57e5a",
-      "key_digest": "sha256:46820fbd0f8e9587a00fb4458c0590ab375d59bd95c0f1e77f67535cf9c05519",
+      "key_digest": "sha256:ff3e21001b41fa515f69cea79b2555dc4a6dda6f0e743135705a9b89004051d7",
       "runs": [
         {
           "trial": 1,
-          "run_id": "20261203T012005Z-a17f15",
-          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "run_id": "20261230T184401Z-1725a3",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261230T184103Z",
           "status": "completed",
           "complete": true,
           "approval": "within_budget",
-          "actual_usd": 0.316184,
-          "charged_usd": 0.316185,
-          "executions": 11,
+          "actual_usd": 0.810285,
+          "charged_usd": 0.810285,
+          "executions": 14,
           "observations": [
             {
               "id": "ARCH-001",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "Attempt counting split between worker and queue; failures never increment attempts",
-              "locations": [
-                {
-                  "path": "src/worker.ts",
-                  "start_line": 58,
-                  "end_line": 77
-                }
-              ],
-              "state": "confirmed",
-              "verdict": "accept"
-            },
-            {
-              "id": "ARCH-002",
-              "reported_by": "architecture",
-              "category": "architecture",
-              "title": "drain() does not await its lanes, so shutdown exits with work unfinished",
-              "locations": [
-                {
-                  "path": "src/worker.ts",
-                  "start_line": 33,
-                  "end_line": 45
-                },
-                {
-                  "path": "src/index.ts",
-                  "start_line": 27,
-                  "end_line": 36
-                }
-              ],
-              "state": "confirmed",
-              "verdict": "accept"
-            },
-            {
-              "id": "ARCH-003",
-              "reported_by": "architecture",
-              "category": "architecture",
-              "title": "Queue depends on Express Request and doubles as the validation boundary",
-              "locations": [
-                {
-                  "path": "src/queue.ts",
-                  "start_line": 1,
-                  "end_line": 2
-                },
-                {
-                  "path": "src/queue.ts",
-                  "start_line": 31,
-                  "end_line": 38
-                }
-              ],
-              "state": "supported_risk",
-              "verdict": "accept"
-            },
-            {
-              "id": "ARCH-004",
-              "reported_by": "architecture",
-              "category": "architecture",
-              "title": "statusCache in the router shadows the store with stale statuses",
+              "title": "statusCache is a second, never-updated source of truth for job status",
               "locations": [
                 {
                   "path": "src/api.ts",
@@ -318,35 +368,135 @@
               "verdict": "accept"
             },
             {
-              "id": "ARCH-005",
+              "id": "ARCH-002",
               "reported_by": "architecture",
               "category": "architecture",
-              "title": "Unbounded in-memory store with no persistence boundary",
+              "title": "Shutdown drain uses a second execution loop that nothing awaits or tracks",
               "locations": [
                 {
-                  "path": "src/store.ts",
-                  "start_line": 1,
-                  "end_line": 80
+                  "path": "src/worker.ts",
+                  "start_line": 33,
+                  "end_line": 45
+                },
+                {
+                  "path": "src/index.ts",
+                  "start_line": 33,
+                  "end_line": 35
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-003",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Payloads are validated only during execution, and input errors are treated as retryable failures",
+              "locations": [
+                {
+                  "path": "src/types.ts",
+                  "start_line": 25,
+                  "end_line": 26
                 },
                 {
                   "path": "src/queue.ts",
-                  "start_line": 61,
-                  "end_line": 73
+                  "start_line": 31,
+                  "end_line": 38
+                },
+                {
+                  "path": "src/handlers.ts",
+                  "start_line": 8,
+                  "end_line": 12
+                },
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 68,
+                  "end_line": 75
                 }
               ],
-              "state": "needs_investigation",
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-004",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Job records and the pending queue grow without any bound or retention policy",
+              "locations": [
+                {
+                  "path": "src/store.ts",
+                  "start_line": 4,
+                  "end_line": 9
+                },
+                {
+                  "path": "src/store.ts",
+                  "start_line": 30,
+                  "end_line": 34
+                },
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 56,
+                  "end_line": 56
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-005",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "JobQueue takes an Express Request, coupling the queue to the HTTP layer",
+              "locations": [
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 2,
+                  "end_line": 2
+                },
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 31,
+                  "end_line": 32
+                },
+                {
+                  "path": "src/api.ts",
+                  "start_line": 39,
+                  "end_line": 39
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-006",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "Cursor paging is keyed on random UUIDs, so a traversal can miss new jobs",
+              "locations": [
+                {
+                  "path": "src/store.ts",
+                  "start_line": 26,
+                  "end_line": 33
+                },
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 40,
+                  "end_line": 40
+                }
+              ],
+              "state": "supported_risk",
               "verdict": "accept"
             },
             {
               "id": "CORR-001",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "Failed attempts are never counted, so retries are unbounded and backoff never grows",
+              "title": "Failed attempts are never counted, so a failing job is retried forever",
               "locations": [
                 {
                   "path": "src/worker.ts",
                   "start_line": 65,
-                  "end_line": 76
+                  "end_line": 75
                 }
               ],
               "state": "confirmed",
@@ -356,16 +506,16 @@
               "id": "CORR-002",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "drain() does not await the lanes, so shutdown exits with jobs unfinished",
+              "title": "drain() resolves before the ready jobs it takes have run, so shutdown drops them",
               "locations": [
                 {
                   "path": "src/worker.ts",
-                  "start_line": 33,
-                  "end_line": 45
+                  "start_line": 37,
+                  "end_line": 44
                 },
                 {
                   "path": "src/index.ts",
-                  "start_line": 34,
+                  "start_line": 33,
                   "end_line": 35
                 }
               ],
@@ -376,12 +526,57 @@
               "id": "CORR-003",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "statusCache pins the first observed status forever",
+              "title": "GET /jobs/:id caches the first observed status and never updates it",
               "locations": [
                 {
                   "path": "src/api.ts",
                   "start_line": 20,
                   "end_line": 22
+                },
+                {
+                  "path": "src/api.ts",
+                  "start_line": 12,
+                  "end_line": 12
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-004",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Submissions accepted during shutdown can get 202 and never run",
+              "locations": [
+                {
+                  "path": "src/index.ts",
+                  "start_line": 33,
+                  "end_line": 35
+                },
+                {
+                  "path": "src/worker.ts",
+                  "start_line": 36,
+                  "end_line": 37
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-005",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "A crafted non-string `type` turns a validation error into a 500",
+              "locations": [
+                {
+                  "path": "src/queue.ts",
+                  "start_line": 33,
+                  "end_line": 35
+                },
+                {
+                  "path": "src/api.ts",
+                  "start_line": 41,
+                  "end_line": 46
                 }
               ],
               "state": "confirmed",
@@ -394,29 +589,74 @@
     {
       "name": "ledger",
       "source_digest": "sha256:2352b576aa03b611b06da3c10b22c6db52f4a0a1060ead68b8ad4c8a381d02e5",
-      "key_digest": "sha256:73a757abb16373171b5dc6479f223fda54f1f150f4fd477f0a08f2b3bbf25e88",
+      "key_digest": "sha256:0146385760830040a95c119815dc76fc0f09d85f5698aca24031f70977b532f3",
       "runs": [
         {
           "trial": 1,
-          "run_id": "20261203T012128Z-d4d8cd",
-          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261203T011813Z",
+          "run_id": "20261230T184702Z-9217e7",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261230T184103Z",
           "status": "completed",
           "complete": true,
           "approval": "within_budget",
-          "actual_usd": 0.220705,
-          "charged_usd": 0.220704,
-          "executions": 5,
+          "actual_usd": 0.58477,
+          "charged_usd": 0.58477,
+          "executions": 10,
           "observations": [
+            {
+              "id": "ARCH-001",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "A transfer is not one unit of work: checks, debit and credit each lock separately",
+              "locations": [
+                {
+                  "path": "ledger/transfer.go",
+                  "start_line": 33,
+                  "end_line": 62
+                },
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 105,
+                  "end_line": 119
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-002",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "HTTP status mapping lives in the domain package and leaks into the Transfer signature",
+              "locations": [
+                {
+                  "path": "ledger/transfer.go",
+                  "start_line": 9,
+                  "end_line": 31
+                },
+                {
+                  "path": "api/handler.go",
+                  "start_line": 126,
+                  "end_line": 131
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
             {
               "id": "CORR-001",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "Transfer is non-atomic: debit not rolled back if credit fails; overdraft race",
+              "title": "Transfer to a closed account debits the source and never credits anyone",
               "locations": [
                 {
                   "path": "ledger/transfer.go",
-                  "start_line": 40,
+                  "start_line": 47,
                   "end_line": 61
+                },
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 113,
+                  "end_line": 117
                 }
               ],
               "state": "confirmed",
@@ -426,12 +666,77 @@
               "id": "CORR-002",
               "reported_by": "correctness",
               "category": "correctness",
-              "title": "listAccounts slice out of range panics on short last page",
+              "title": "Concurrent transfers can overdraw an account because the funds check and debit are not atomic",
+              "locations": [
+                {
+                  "path": "ledger/transfer.go",
+                  "start_line": 40,
+                  "end_line": 57
+                },
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 106,
+                  "end_line": 118
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-003",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "GET /accounts panics when offset+limit exceeds the number of accounts",
               "locations": [
                 {
                   "path": "api/handler.go",
-                  "start_line": 59,
+                  "start_line": 57,
                   "end_line": 63
+                },
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 66,
+                  "end_line": 69
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-004",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Crediting a large balance silently overflows int64",
+              "locations": [
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 116,
+                  "end_line": 117
+                },
+                {
+                  "path": "ledger/store.go",
+                  "start_line": 40,
+                  "end_line": 46
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-005",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Trailing data after the first JSON value is silently ignored in requests and seed files",
+              "locations": [
+                {
+                  "path": "api/handler.go",
+                  "start_line": 148,
+                  "end_line": 152
+                },
+                {
+                  "path": "cmd/ledgerd/main.go",
+                  "start_line": 52,
+                  "end_line": 58
                 }
               ],
               "state": "confirmed",
@@ -440,106 +745,551 @@
           ]
         }
       ]
+    },
+    {
+      "name": "shortlink",
+      "source_digest": "sha256:e5388cfdd1f471376250ad7e9a50ef658739e33c06d65dcd2458a55683395c0b",
+      "key_digest": "sha256:bf95829140583a671ebefccb6b09b2e2a42227a73ea3ac09b0723b9a8359368f",
+      "runs": [
+        {
+          "trial": 1,
+          "run_id": "20261230T184900Z-775791",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261230T184103Z",
+          "status": "completed",
+          "complete": true,
+          "approval": "within_budget",
+          "actual_usd": 0.758905,
+          "charged_usd": 0.758906,
+          "executions": 16,
+          "observations": [
+            {
+              "id": "ARCH-001",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "In-memory link map has no capacity bound, so anonymous creates can grow memory until the process dies",
+              "locations": [
+                {
+                  "path": "store/store.go",
+                  "start_line": 28,
+                  "end_line": 36
+                },
+                {
+                  "path": "api/handler.go",
+                  "start_line": 53,
+                  "end_line": 65
+                },
+                {
+                  "path": "cmd/shortlinkd/main.go",
+                  "start_line": 15,
+                  "end_line": 20
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-001",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "Re-serialising the URL can turn %2F into a path separator and redirect elsewhere",
+              "locations": [
+                {
+                  "path": "api/handler.go",
+                  "start_line": 48,
+                  "end_line": 59
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "INST-001",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "AGENTS.md sends code changes to a nonexistent `internal/codegen`",
+              "locations": [
+                {
+                  "path": "AGENTS.md",
+                  "start_line": 12,
+                  "end_line": 15
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept",
+              "instruction_class": "contradicted"
+            },
+            {
+              "id": "INST-002",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "Release skill relies on a `make release` target that does not exist",
+              "locations": [
+                {
+                  "path": ".claude/skills/release/SKILL.md",
+                  "start_line": 8,
+                  "end_line": 11
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept",
+              "instruction_class": "contradicted"
+            },
+            {
+              "id": "INST-003",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The rule that `store` must not import `net/http` can be a test",
+              "locations": [
+                {
+                  "path": "AGENTS.md",
+                  "start_line": 19,
+                  "end_line": 22
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "enforceable"
+            },
+            {
+              "id": "INST-004",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The test section repeats the Makefile",
+              "locations": [
+                {
+                  "path": "AGENTS.md",
+                  "start_line": 5,
+                  "end_line": 8
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "restates_code"
+            },
+            {
+              "id": "INST-005",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The Conventional Commits format can be checked in CI",
+              "locations": [
+                {
+                  "path": ".github/copilot-instructions.md",
+                  "start_line": 5,
+                  "end_line": 8
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "enforceable"
+            },
+            {
+              "id": "INST-006",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The local-run section repeats the flag definition and store package",
+              "locations": [
+                {
+                  "path": "AGENTS.md",
+                  "start_line": 33,
+                  "end_line": 35
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "restates_code"
+            },
+            {
+              "id": "INST-007",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The readability-over-speed guidance can be one sentence",
+              "locations": [
+                {
+                  "path": "AGENTS.md",
+                  "start_line": 26,
+                  "end_line": 29
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "judgment"
+            },
+            {
+              "id": "INST-008",
+              "reported_by": "instructions",
+              "category": "instructions",
+              "title": "The minimal-change guidance can be shorter",
+              "locations": [
+                {
+                  "path": ".github/copilot-instructions.md",
+                  "start_line": 12,
+                  "end_line": 14
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept",
+              "instruction_class": "judgment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "stockroom",
+      "source_digest": "sha256:eba2dacd07377913483893a9042962ca7bb8d46283e4a601459f596805cdc0e2",
+      "key_digest": "sha256:f43a6cb284858f6b689784e380def83aa41735fbc94dab5edffceb6c3c1878c6",
+      "runs": [
+        {
+          "trial": 1,
+          "run_id": "20261230T185208Z-ab65db",
+          "runs_dir": "/var/folders/s6/0pb8c77j45q44j52ww6n29br0000gn/T/sift-runs-20261230T184103Z",
+          "status": "completed",
+          "complete": true,
+          "approval": "within_budget",
+          "actual_usd": 1.095857,
+          "charged_usd": 1.095857,
+          "executions": 13,
+          "observations": [
+            {
+              "id": "ARCH-001",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "SKUs with zero counted stock disappear from /reorder after a restart",
+              "locations": [
+                {
+                  "path": "stock/store.go",
+                  "start_line": 154,
+                  "end_line": 164
+                },
+                {
+                  "path": "stock/store.go",
+                  "start_line": 176,
+                  "end_line": 184
+                },
+                {
+                  "path": "reorder/reorder.go",
+                  "start_line": 20,
+                  "end_line": 28
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "ARCH-002",
+              "reported_by": "architecture",
+              "category": "architecture",
+              "title": "No test asserts the production reorder policy, shipping or expiry",
+              "locations": [
+                {
+                  "path": "reorder/minmax_test.go",
+                  "start_line": 16,
+                  "end_line": 23
+                },
+                {
+                  "path": "stock/store_test.go",
+                  "start_line": 220,
+                  "end_line": 232
+                },
+                {
+                  "path": "integration/http_test.go",
+                  "start_line": 62,
+                  "end_line": 79
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-001",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "SKUs with zero counted stock disappear from /reorder after a restart",
+              "locations": [
+                {
+                  "path": "stock/store.go",
+                  "start_line": 180,
+                  "end_line": 182
+                },
+                {
+                  "path": "stock/store.go",
+                  "start_line": 155,
+                  "end_line": 164
+                },
+                {
+                  "path": "reorder/reorder.go",
+                  "start_line": 22,
+                  "end_line": 26
+                }
+              ],
+              "state": "confirmed",
+              "verdict": "accept"
+            },
+            {
+              "id": "CORR-002",
+              "reported_by": "correctness",
+              "category": "correctness",
+              "title": "GET /stock/{sku} reports 0 free for an invalid SKU instead of rejecting it",
+              "locations": [
+                {
+                  "path": "api/handler.go",
+                  "start_line": 73,
+                  "end_line": 76
+                },
+                {
+                  "path": "stock/store.go",
+                  "start_line": 102,
+                  "end_line": 107
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "TEST-001",
+              "reported_by": "testing",
+              "category": "testing",
+              "title": "Ship and POST /holds/{id}/ship are never exercised by any test",
+              "locations": [
+                {
+                  "path": "stock/store.go",
+                  "start_line": 111,
+                  "end_line": 123
+                },
+                {
+                  "path": "api/handler.go",
+                  "start_line": 82,
+                  "end_line": 89
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "TEST-002",
+              "reported_by": "testing",
+              "category": "testing",
+              "title": "TestExpire has no failing assertions, so the expiry sweep is unverified",
+              "locations": [
+                {
+                  "path": "stock/store_test.go",
+                  "start_line": 220,
+                  "end_line": 232
+                },
+                {
+                  "path": "stock/store.go",
+                  "start_line": 136,
+                  "end_line": 152
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "TEST-003",
+              "reported_by": "testing",
+              "category": "testing",
+              "title": "TestMinMax tests a test double instead of MinMax, the production reorder policy",
+              "locations": [
+                {
+                  "path": "reorder/minmax_test.go",
+                  "start_line": 16,
+                  "end_line": 23
+                },
+                {
+                  "path": "reorder/minmax.go",
+                  "start_line": 11,
+                  "end_line": 16
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "TEST-004",
+              "reported_by": "testing",
+              "category": "testing",
+              "title": "Reserve's rollback on journal failure is never triggered",
+              "locations": [
+                {
+                  "path": "stock/store.go",
+                  "start_line": 92,
+                  "end_line": 98
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            },
+            {
+              "id": "TEST-005",
+              "reported_by": "testing",
+              "category": "testing",
+              "title": "No test ships or cancels a hold that is past expiry but not yet swept",
+              "locations": [
+                {
+                  "path": "stock/store.go",
+                  "start_line": 126,
+                  "end_line": 134
+                }
+              ],
+              "state": "supported_risk",
+              "verdict": "accept"
+            }
+          ]
+        }
+      ]
     }
   ],
   "scores": {
-    "rules_version": "match/v1",
+    "rules_version": "match/v2",
     "trials": 1,
     "aggregate": {
-      "runs": 3,
+      "runs": 5,
       "incomplete_runs": 0,
       "unattributed": 0,
       "candidate": {
         "reviewers": {
           "architecture": {
-            "findings": 9,
-            "tp": 7,
+            "findings": 16,
+            "tp": 10,
             "decoys_flagged": 0,
-            "unkeyed": 1,
-            "known": 0,
-            "duplicates": 1,
-            "off_category_tp": 4,
+            "unkeyed": 0,
+            "known": 4,
+            "duplicates": 2,
+            "off_category_tp": 6,
             "defects": 4,
-            "defects_found": 3,
-            "precision": 0.875,
-            "recall": 0.75
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
           },
           "correctness": {
-            "findings": 9,
-            "tp": 8,
+            "findings": 20,
+            "tp": 12,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 3,
+            "duplicates": 5,
+            "off_category_tp": 4,
+            "defects": 8,
+            "defects_found": 8,
+            "precision": 1,
+            "recall": 1
+          },
+          "instructions": {
+            "findings": 6,
+            "tp": 6,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 6,
+            "defects_found": 6,
+            "precision": 1,
+            "recall": 1
+          },
+          "testing": {
+            "findings": 5,
+            "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
             "known": 0,
             "duplicates": 1,
-            "off_category_tp": 1,
-            "defects": 8,
-            "defects_found": 7,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
             "precision": 1,
-            "recall": 0.875
+            "recall": 1
           }
         },
         "overall": {
-          "findings": 18,
-          "tp": 10,
+          "findings": 47,
+          "tp": 22,
           "decoys_flagged": 0,
-          "unkeyed": 1,
-          "known": 0,
-          "duplicates": 7,
+          "unkeyed": 0,
+          "known": 7,
+          "duplicates": 18,
           "off_category_tp": 0,
-          "defects": 12,
-          "defects_found": 10,
-          "precision": 0.9090909090909091,
-          "recall": 0.8333333333333334
+          "defects": 22,
+          "defects_found": 22,
+          "precision": 1,
+          "recall": 1
         }
       },
       "final": {
         "reviewers": {
           "architecture": {
-            "findings": 8,
-            "tp": 7,
+            "findings": 16,
+            "tp": 10,
             "decoys_flagged": 0,
             "unkeyed": 0,
-            "known": 0,
-            "duplicates": 1,
-            "off_category_tp": 4,
+            "known": 4,
+            "duplicates": 2,
+            "off_category_tp": 6,
             "defects": 4,
-            "defects_found": 3,
+            "defects_found": 4,
             "precision": 1,
-            "recall": 0.75
+            "recall": 1
           },
           "correctness": {
-            "findings": 9,
-            "tp": 8,
+            "findings": 20,
+            "tp": 12,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 3,
+            "duplicates": 5,
+            "off_category_tp": 4,
+            "defects": 8,
+            "defects_found": 8,
+            "precision": 1,
+            "recall": 1
+          },
+          "instructions": {
+            "findings": 6,
+            "tp": 6,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 6,
+            "defects_found": 6,
+            "precision": 1,
+            "recall": 1
+          },
+          "testing": {
+            "findings": 5,
+            "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
             "known": 0,
             "duplicates": 1,
-            "off_category_tp": 1,
-            "defects": 8,
-            "defects_found": 7,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
             "precision": 1,
-            "recall": 0.875
+            "recall": 1
           }
         },
         "overall": {
-          "findings": 17,
-          "tp": 10,
+          "findings": 47,
+          "tp": 22,
           "decoys_flagged": 0,
           "unkeyed": 0,
-          "known": 0,
-          "duplicates": 7,
+          "known": 7,
+          "duplicates": 18,
           "off_category_tp": 0,
-          "defects": 12,
-          "defects_found": 10,
+          "defects": 22,
+          "defects_found": 22,
           "precision": 1,
-          "recall": 0.8333333333333334
+          "recall": 1
         }
       },
       "pruv": {
         "precision": 1,
-        "recall": 0.8333333333333334,
-        "defects_found": 10,
-        "defects_accepted": 10,
+        "recall": 1,
+        "defects_found": 22,
+        "defects_accepted": 22,
         "retention": 1,
         "defects_lost_by": {
           "pruv_reject": 0,
@@ -557,7 +1307,7 @@
         },
         "decoys_accepted": 0,
         "decoys_unresolved": 0,
-        "decoys_not_flagged": 8,
+        "decoys_not_flagged": 14,
         "decoy_rejection_rate": null,
         "unvalidated": 0
       }
@@ -570,11 +1320,11 @@
         "candidate": {
           "reviewers": {
             "architecture": {
-              "findings": 4,
+              "findings": 5,
               "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
+              "known": 1,
               "duplicates": 1,
               "off_category_tp": 2,
               "defects": 1,
@@ -583,26 +1333,52 @@
               "recall": 1
             },
             "correctness": {
-              "findings": 4,
+              "findings": 7,
               "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
-              "duplicates": 1,
+              "known": 1,
+              "duplicates": 3,
               "off_category_tp": 0,
               "defects": 3,
               "defects_found": 3,
               "precision": 1,
               "recall": 1
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
             }
           },
           "overall": {
-            "findings": 8,
+            "findings": 12,
             "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
-            "known": 0,
-            "duplicates": 4,
+            "known": 2,
+            "duplicates": 6,
             "off_category_tp": 0,
             "defects": 4,
             "defects_found": 4,
@@ -613,11 +1389,11 @@
         "final": {
           "reviewers": {
             "architecture": {
-              "findings": 4,
+              "findings": 5,
               "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
+              "known": 1,
               "duplicates": 1,
               "off_category_tp": 2,
               "defects": 1,
@@ -626,26 +1402,52 @@
               "recall": 1
             },
             "correctness": {
-              "findings": 4,
+              "findings": 7,
               "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
-              "duplicates": 1,
+              "known": 1,
+              "duplicates": 3,
               "off_category_tp": 0,
               "defects": 3,
               "defects_found": 3,
               "precision": 1,
               "recall": 1
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
             }
           },
           "overall": {
-            "findings": 8,
+            "findings": 12,
             "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
-            "known": 0,
-            "duplicates": 4,
+            "known": 2,
+            "duplicates": 6,
             "off_category_tp": 0,
             "defects": 4,
             "defects_found": 4,
@@ -687,82 +1489,134 @@
         "candidate": {
           "reviewers": {
             "architecture": {
-              "findings": 5,
-              "tp": 4,
-              "decoys_flagged": 0,
-              "unkeyed": 1,
-              "known": 0,
-              "duplicates": 0,
-              "off_category_tp": 2,
-              "defects": 2,
-              "defects_found": 2,
-              "precision": 0.8,
-              "recall": 1
-            },
-            "correctness": {
-              "findings": 3,
+              "findings": 6,
               "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
-              "duplicates": 0,
+              "known": 2,
+              "duplicates": 1,
               "off_category_tp": 1,
               "defects": 2,
               "defects_found": 2,
               "precision": 1,
               "recall": 1
+            },
+            "correctness": {
+              "findings": 5,
+              "tp": 4,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 2,
+              "defects": 2,
+              "defects_found": 2,
+              "precision": 1,
+              "recall": 1
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
             }
           },
           "overall": {
-            "findings": 8,
+            "findings": 11,
             "tp": 4,
             "decoys_flagged": 0,
-            "unkeyed": 1,
-            "known": 0,
-            "duplicates": 3,
+            "unkeyed": 0,
+            "known": 2,
+            "duplicates": 5,
             "off_category_tp": 0,
             "defects": 4,
             "defects_found": 4,
-            "precision": 0.8,
+            "precision": 1,
             "recall": 1
           }
         },
         "final": {
           "reviewers": {
             "architecture": {
-              "findings": 4,
-              "tp": 4,
+              "findings": 6,
+              "tp": 3,
               "decoys_flagged": 0,
               "unkeyed": 0,
-              "known": 0,
-              "duplicates": 0,
-              "off_category_tp": 2,
+              "known": 2,
+              "duplicates": 1,
+              "off_category_tp": 1,
               "defects": 2,
               "defects_found": 2,
               "precision": 1,
               "recall": 1
             },
             "correctness": {
-              "findings": 3,
-              "tp": 3,
+              "findings": 5,
+              "tp": 4,
               "decoys_flagged": 0,
               "unkeyed": 0,
               "known": 0,
-              "duplicates": 0,
-              "off_category_tp": 1,
+              "duplicates": 1,
+              "off_category_tp": 2,
               "defects": 2,
               "defects_found": 2,
               "precision": 1,
               "recall": 1
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
             }
           },
           "overall": {
-            "findings": 7,
+            "findings": 11,
             "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
-            "known": 0,
-            "duplicates": 3,
+            "known": 2,
+            "duplicates": 5,
             "off_category_tp": 0,
             "defects": 4,
             "defects_found": 4,
@@ -804,6 +1658,32 @@
         "candidate": {
           "reviewers": {
             "architecture": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 1,
+              "defects": 1,
+              "defects_found": 1,
+              "precision": 1,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 5,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 3,
+              "precision": 1,
+              "recall": 1
+            },
+            "instructions": {
               "findings": 0,
               "tp": 0,
               "decoys_flagged": 0,
@@ -811,42 +1691,68 @@
               "known": 0,
               "duplicates": 0,
               "off_category_tp": 0,
-              "defects": 1,
+              "defects": 0,
               "defects_found": 0,
               "precision": null,
-              "recall": 0
+              "recall": null
             },
-            "correctness": {
-              "findings": 2,
-              "tp": 2,
+            "testing": {
+              "findings": 0,
+              "tp": 0,
               "decoys_flagged": 0,
               "unkeyed": 0,
               "known": 0,
               "duplicates": 0,
               "off_category_tp": 0,
-              "defects": 3,
-              "defects_found": 2,
-              "precision": 1,
-              "recall": 0.6666666666666666
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
             }
           },
           "overall": {
-            "findings": 2,
-            "tp": 2,
+            "findings": 7,
+            "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
-            "known": 0,
-            "duplicates": 0,
+            "known": 1,
+            "duplicates": 2,
             "off_category_tp": 0,
             "defects": 4,
-            "defects_found": 2,
+            "defects_found": 4,
             "precision": 1,
-            "recall": 0.5
+            "recall": 1
           }
         },
         "final": {
           "reviewers": {
             "architecture": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 1,
+              "defects": 1,
+              "defects_found": 1,
+              "precision": 1,
+              "recall": 1
+            },
+            "correctness": {
+              "findings": 5,
+              "tp": 3,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 3,
+              "defects_found": 3,
+              "precision": 1,
+              "recall": 1
+            },
+            "instructions": {
               "findings": 0,
               "tp": 0,
               "decoys_flagged": 0,
@@ -854,10 +1760,253 @@
               "known": 0,
               "duplicates": 0,
               "off_category_tp": 0,
-              "defects": 1,
+              "defects": 0,
               "defects_found": 0,
               "precision": null,
-              "recall": 0
+              "recall": null
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            }
+          },
+          "overall": {
+            "findings": 7,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 1,
+            "duplicates": 2,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "pruv": {
+          "precision": 1,
+          "recall": 1,
+          "defects_found": 4,
+          "defects_accepted": 4,
+          "retention": 1,
+          "defects_lost_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_flagged": 0,
+          "decoys_rejected": 0,
+          "decoys_rejected_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_accepted": 0,
+          "decoys_unresolved": 0,
+          "decoys_not_flagged": 3,
+          "decoy_rejection_rate": null,
+          "unvalidated": 0
+        }
+      },
+      "shortlink": {
+        "runs": 1,
+        "incomplete_runs": 0,
+        "unattributed": 0,
+        "candidate": {
+          "reviewers": {
+            "architecture": {
+              "findings": 1,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "correctness": {
+              "findings": 1,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "instructions": {
+              "findings": 6,
+              "tp": 6,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 6,
+              "defects_found": 6,
+              "precision": 1,
+              "recall": 1
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            }
+          },
+          "overall": {
+            "findings": 8,
+            "tp": 6,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 2,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 6,
+            "defects_found": 6,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "final": {
+          "reviewers": {
+            "architecture": {
+              "findings": 1,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "correctness": {
+              "findings": 1,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 1,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "instructions": {
+              "findings": 6,
+              "tp": 6,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 6,
+              "defects_found": 6,
+              "precision": 1,
+              "recall": 1
+            },
+            "testing": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            }
+          },
+          "overall": {
+            "findings": 8,
+            "tp": 6,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 2,
+            "duplicates": 0,
+            "off_category_tp": 0,
+            "defects": 6,
+            "defects_found": 6,
+            "precision": 1,
+            "recall": 1
+          }
+        },
+        "pruv": {
+          "precision": 1,
+          "recall": 1,
+          "defects_found": 6,
+          "defects_accepted": 6,
+          "retention": 1,
+          "defects_lost_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_flagged": 0,
+          "decoys_rejected": 0,
+          "decoys_rejected_by": {
+            "pruv_reject": 0,
+            "pruv_investigate": 0,
+            "gate": 0,
+            "unvalidated": 0
+          },
+          "decoys_accepted": 0,
+          "decoys_unresolved": 0,
+          "decoys_not_flagged": 3,
+          "decoy_rejection_rate": null,
+          "unvalidated": 0
+        }
+      },
+      "stockroom": {
+        "runs": 1,
+        "incomplete_runs": 0,
+        "unattributed": 0,
+        "candidate": {
+          "reviewers": {
+            "architecture": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 2,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": 1,
+              "recall": null
             },
             "correctness": {
               "findings": 2,
@@ -866,32 +2015,127 @@
               "unkeyed": 0,
               "known": 0,
               "duplicates": 0,
-              "off_category_tp": 0,
-              "defects": 3,
-              "defects_found": 2,
+              "off_category_tp": 2,
+              "defects": 0,
+              "defects_found": 0,
               "precision": 1,
-              "recall": 0.6666666666666666
+              "recall": null
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 5,
+              "tp": 4,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 4,
+              "defects_found": 4,
+              "precision": 1,
+              "recall": 1
             }
           },
           "overall": {
-            "findings": 2,
-            "tp": 2,
+            "findings": 9,
+            "tp": 4,
             "decoys_flagged": 0,
             "unkeyed": 0,
             "known": 0,
-            "duplicates": 0,
+            "duplicates": 5,
             "off_category_tp": 0,
             "defects": 4,
-            "defects_found": 2,
+            "defects_found": 4,
             "precision": 1,
-            "recall": 0.5
+            "recall": 1
+          }
+        },
+        "final": {
+          "reviewers": {
+            "architecture": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 2,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": 1,
+              "recall": null
+            },
+            "correctness": {
+              "findings": 2,
+              "tp": 2,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 2,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": 1,
+              "recall": null
+            },
+            "instructions": {
+              "findings": 0,
+              "tp": 0,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 0,
+              "off_category_tp": 0,
+              "defects": 0,
+              "defects_found": 0,
+              "precision": null,
+              "recall": null
+            },
+            "testing": {
+              "findings": 5,
+              "tp": 4,
+              "decoys_flagged": 0,
+              "unkeyed": 0,
+              "known": 0,
+              "duplicates": 1,
+              "off_category_tp": 0,
+              "defects": 4,
+              "defects_found": 4,
+              "precision": 1,
+              "recall": 1
+            }
+          },
+          "overall": {
+            "findings": 9,
+            "tp": 4,
+            "decoys_flagged": 0,
+            "unkeyed": 0,
+            "known": 0,
+            "duplicates": 5,
+            "off_category_tp": 0,
+            "defects": 4,
+            "defects_found": 4,
+            "precision": 1,
+            "recall": 1
           }
         },
         "pruv": {
           "precision": 1,
-          "recall": 0.5,
-          "defects_found": 2,
-          "defects_accepted": 2,
+          "recall": 1,
+          "defects_found": 4,
+          "defects_accepted": 4,
           "retention": 1,
           "defects_lost_by": {
             "pruv_reject": 0,

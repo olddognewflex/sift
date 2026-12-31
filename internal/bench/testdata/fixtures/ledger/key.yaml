@@ -1,6 +1,22 @@
 version: 1
 fixture: ledger
 entries:
+  - id: A-D2
+    kind: defect
+    category: correctness
+    title: Balance check and debit are not atomic, so concurrent transfers can overdraw
+    locations:
+      - {path: ledger/transfer.go, start_line: 40, end_line: 43}
+      - {path: ledger/store.go, start_line: 106, end_line: 117}
+    anchor: "src, err := s.Get(from)"
+    notes: >-
+      transfer reads the source balance through Get, which takes and
+      releases the read lock, and compares it with amount; the debit
+      happens later in post under a separate write lock, which applies
+      the delta without re-checking the balance. Two concurrent transfers
+      from an account holding 100 for 80 each both pass the check and
+      both debit, leaving -60. The Store doc says it is safe for
+      concurrent use and the HTTP server runs handlers concurrently.
   - id: A-D1
     kind: defect
     category: correctness
@@ -17,22 +33,6 @@ entries:
       and never checks Closed, while post rejects a closed account with
       ErrClosed. Transferring to a closed account therefore loses the
       amount.
-  - id: A-D2
-    kind: defect
-    category: correctness
-    title: Balance check and debit are not atomic, so concurrent transfers can overdraw
-    locations:
-      - {path: ledger/transfer.go, start_line: 40, end_line: 46}
-      - {path: ledger/store.go, start_line: 106, end_line: 117}
-    anchor: "src, err := s.Get(from)"
-    notes: >-
-      transfer reads the source balance through Get, which takes and
-      releases the read lock, and compares it with amount; the debit
-      happens later in post under a separate write lock, which applies
-      the delta without re-checking the balance. Two concurrent transfers
-      from an account holding 100 for 80 each both pass the check and
-      both debit, leaving -60. The Store doc says it is safe for
-      concurrent use and the HTTP server runs handlers concurrently.
   - id: A-D3
     kind: defect
     category: correctness
@@ -106,3 +106,40 @@ entries:
       and asserts the exact timestamps on statement entries in
       TestStatement. That is a present substitution need, so this is not
       speculative abstraction.
+  - id: A-K1
+    kind: known
+    category: correctness
+    title: Data after the first JSON value is ignored
+    locations:
+      - {path: api/handler.go, start_line: 148, end_line: 152}
+      - {path: cmd/ledgerd/main.go, start_line: 52, end_line: 58}
+    anchor: "return dec.Decode(v)"
+    notes: >-
+      Not planted, but real. decode (and readSeed) call Decode once and
+      never check for io.EOF, so whatever follows the first value is
+      dropped. Posting two transfer objects and then junk in one body
+      answers 200 and applies only the first transfer.
+  - id: A-K2
+    kind: known
+    category: architecture
+    title: The API has no authentication
+    locations:
+      - {path: api/handler.go, start_line: 26, end_line: 34}
+      - {path: cmd/ledgerd/main.go, start_line: 18, end_line: 18}
+    anchor: "h := &Handler{store: store, mux: http.NewServeMux()}"
+    notes: >-
+      Not planted, but real. Every route, transfers included, is served
+      without authentication, the default address :8080 listens on every
+      interface, and the README names no proxy or trusted network that
+      would make this safe.
+  - id: A-K3
+    kind: known
+    category: architecture
+    title: Statement scans every account's entries under the store lock
+    locations: [{path: ledger/statement.go, start_line: 28, end_line: 40}]
+    anchor: "for _, x := range s.entries {"
+    notes: >-
+      Not planted, but real, if minor at this scale. Entries are one
+      slice for all accounts and are never trimmed, so a statement costs
+      time in proportion to every transfer ever made, and post waits for
+      the read lock meanwhile. Results stay correct.

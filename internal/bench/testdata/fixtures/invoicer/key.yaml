@@ -1,6 +1,20 @@
 version: 1
 fixture: invoicer
 entries:
+  - id: B-D2
+    kind: defect
+    category: correctness
+    title: is_paid compares float amounts for exact equality
+    locations: [{path: invoicer/models.py, start_line: 68, end_line: 69}]
+    anchor: "return self.amount_paid == self.total()"
+    notes: >-
+      total() is a float sum of line prices plus rounded tax, and
+      amount_paid is a float parsed from the command line. Sums such as
+      100.10 + 19.02 give 119.11999999999999, so paying the printed total
+      of 119.12 leaves is_paid() false: cmd_pay reports a tiny balance
+      due and summarize counts the invoice as unpaid. Overpayment is also
+      reported as unpaid. A tolerance (or integer cents / Decimal) and >=
+      are needed.
   - id: B-D1
     kind: defect
     category: correctness
@@ -18,20 +32,6 @@ entries:
       imported invoice holds the lines of all of them, and each is saved
       with the wrong lines and totals. Invoices loaded by the repository
       pass lines explicitly and are not affected.
-  - id: B-D2
-    kind: defect
-    category: correctness
-    title: is_paid compares float amounts for exact equality
-    locations: [{path: invoicer/models.py, start_line: 68, end_line: 69}]
-    anchor: "return self.amount_paid == self.total()"
-    notes: >-
-      total() is a float sum of line prices plus rounded tax, and
-      amount_paid is a float parsed from the command line. Sums such as
-      100.10 + 19.02 give 119.11999999999999, so paying the printed total
-      of 119.12 leaves is_paid() false: cmd_pay reports a tiny balance
-      due and summarize counts the invoice as unpaid. Overpayment is also
-      reported as unpaid. A tolerance (or integer cents / Decimal) and >=
-      are needed.
   - id: B-D3
     kind: defect
     category: correctness
@@ -83,9 +83,9 @@ entries:
     category: architecture
     title: tax and models import each other circularly
     locations:
-      - {path: invoicer/tax.py, start_line: 5, end_line: 8}
+      - {path: invoicer/tax.py, start_line: 5, end_line: 5}
       - {path: invoicer/models.py, start_line: 9, end_line: 9}
-    anchor: "if TYPE_CHECKING:"
+    anchor: "from typing import TYPE_CHECKING"
     notes: >-
       models.py imports tax at runtime, but tax.py imports Invoice only
       inside `if TYPE_CHECKING:`, which is false at runtime, and uses it
@@ -109,3 +109,28 @@ entries:
       the product, so an amount that should end in an exact half cent can
       round down: 2.50 * 0.19 = 0.475 gives 0.47, not 0.48. Tax can be one
       cent off. Recorded so a finding here is neutral rather than unkeyed.
+  - id: B-K2
+    kind: known
+    category: correctness
+    title: Concurrent pay commands on one invoice can lose a payment
+    locations: [{path: invoicer/cli.py, start_line: 56, end_line: 56}]
+    anchor: "invoice = repo.get(args.number)"
+    notes: >-
+      Not planted, but real. cmd_pay loads the invoice, adds the payment
+      in memory and saves the new amount_paid as an absolute value, with
+      no transaction around the read and the write. When two processes
+      both read before either saves, payments of 10 and 20 leave
+      amount_paid at 20. Only the read is located, so that a B-D2 finding
+      citing the lines that print the paid state does not land here.
+  - id: B-K3
+    kind: known
+    category: architecture
+    title: The tax rate is not stored with the invoice
+    locations: [{path: invoicer/tax.py, start_line: 12, end_line: 16}]
+    anchor: '"IE": 0.23,'
+    notes: >-
+      Not planted, but real. The invoices table stores only the region,
+      and tax is recomputed from RATES on every read, so editing a rate
+      changes the tax, total and paid state of invoices already issued.
+      B-X2 is located at line 5 only, so that the two widened windows do
+      not overlap.
